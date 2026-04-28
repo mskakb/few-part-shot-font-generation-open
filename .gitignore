@@ -26,3 +26,6 @@ data/
 # OS
 .DS_Store        # Mac
 Thumbs.db        # Windows
+
+# Sandbox
+sandbox/
