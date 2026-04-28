@@ -29,3 +29,6 @@ Thumbs.db        # Windows
 
 # Sandbox
 sandbox/
+
+# Claude
+.claude/
