@@ -1,11 +1,9 @@
 # 仮想環境
 .venv/
-venv/
 
 # Python
 __pycache__/
 *.pyc
-*.pyo
 *.egg-info/
 dist/
 build/
@@ -21,14 +19,7 @@ data/
 
 # エディタ
 .vscode/
-.idea/
 
 # OS
-.DS_Store        # Mac
-Thumbs.db        # Windows
-
-# Sandbox
-sandbox/
-
-# Claude
-.claude/
+.DS_Store
+Thumbs.db
