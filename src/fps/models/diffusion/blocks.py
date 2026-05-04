@@ -120,7 +120,7 @@ class BasicBlock(nn.Module):
         out = F.relu(out + self.shortcut(x))
         return out
 
-class SelfAttention1d(nn.Module): # tro add
+class SelfAttention1d(nn.Module):
     def __init__(self, dim, num_heads=8, dropout_prob=0.1):
         super().__init__()
         self.dim = dim
@@ -173,9 +173,6 @@ class SelfAttention2d(nn.Module):
         o = rearrange(o, "(b g) c (h w) -> b (g c) h w", g=self.num_heads, w=x.shape[-1])
         return x + self.o_conv(o)
 
-#--------------------------------------
-# add: 2025.2.7
-#--------------------------------------
 class ScaledDotProductAttention(nn.Module):
     def __init__(self, dropout_p=0.0):
         super().__init__()
@@ -261,78 +258,6 @@ class CrossAttentionCharacter(CrossAttention2dCond):
 class CrossAttentionPart(CrossAttention2dCond):
     """CrossAttention2dCond conditioned on part (style) embeddings."""
 
-# # tro add
-# class CrossAttentionLetter(nn.Module):
-#     def __init__(self, dim, num_heads=8, dropout_prob=0.1):
-#         super().__init__()
-#         self.dim = dim
-#         self.num_heads = num_heads
-#         self.q_conv = nn.Conv2d(dim, dim, 1, bias=True)
-#         self.k_proj = nn.Linear(768, dim, bias=True) # hard code BERT 768
-#         self.v_proj = nn.Linear(768, dim, bias=True) # hard code BERT 768
-#         self.o_conv = nn.Conv2d(dim, dim, 1, bias=True)
-#         self.dropout = nn.Dropout(dropout_prob)
-
-#     def forward(self, x, text):
-#         q = self.q_conv(x)
-#         k = self.k_proj(text)
-#         v = self.v_proj(text)
-#         q = rearrange(q, "b (g c) h w -> (b g) (h w) c", g=self.num_heads) #b,1024,4,4->b*8,16,128
-#         k = rearrange(k, "b l (g c) -> (b g) l c", g=self.num_heads) #b,3,1024->b*8,3,128
-#         v = rearrange(v, "b l (g c) -> (b g) l c", g=self.num_heads) #b,3,1024->b*8,3,128
-#         o = F.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=0.0) 
-#         o = rearrange(o, "(b g) (h w) c -> b (g c) h w", g=self.num_heads, w=x.shape[-1])
-#         return x + self.o_conv(o)
-
-# # tro add
-# class CrossAttentionImpression(nn.Module):
-#     def __init__(self, dim, num_heads=8, dropout_prob=0.1):
-#         super().__init__()
-#         self.dim = dim
-#         self.num_heads = num_heads
-#         self.q_conv = nn.Conv2d(dim, dim, 1, bias=True)
-#         self.k_proj = nn.Linear(768, dim, bias=True) # hard code BERT 768
-#         self.v_proj = nn.Linear(768, dim, bias=True) # hard code BERT 768
-#         self.o_conv = nn.Conv2d(dim, dim, 1, bias=True)
-#         self.dropout = nn.Dropout(dropout_prob)
-
-#     def forward(self, x, text):
-#         q = self.q_conv(x)
-#         k = self.k_proj(text)
-#         v = self.v_proj(text)
-#         q = rearrange(q, "b (g c) h w -> (b g) (h w) c", g=self.num_heads) #b,1024,4,4->b*8,16,128
-#         k = rearrange(k, "b l (g c) -> (b g) l c", g=self.num_heads) #b,3,1024->b*8,3,128
-#         v = rearrange(v, "b l (g c) -> (b g) l c", g=self.num_heads) #b,3,1024->b*8,3,128
-#         o = F.scaled_dot_product_attention(q, k, v, attn_mask=None, dropout_p=0.0) 
-#         o = rearrange(o, "(b g) (h w) c -> b (g c) h w", g=self.num_heads, w=x.shape[-1])
-#         return x + self.o_conv(o)
-
-## tro add
-#class CrossAttention2d(nn.Module):
-#    def __init__(self, dim, num_heads=8, dropout_prob=0.1):
-#        super().__init__()
-#        self.dim = dim
-#        self.num_heads = num_heads
-#        self.q_conv = nn.Conv2d(dim, dim, 1, bias=True)
-#        self.k_proj = nn.Linear(768, dim, bias=True) # hard code BERT 768
-#        self.v_proj = nn.Linear(768, dim, bias=True) # hard code BERT 768
-#        self.o_conv = nn.Conv2d(dim, dim, 1, bias=True)
-#        self.dropout = nn.Dropout(dropout_prob)
-#
-#    def forward(self, x, text):
-#        import pdb; pdb.set_trace()
-#        q = self.q_proj(text)
-#        k = self.k_conv(x)
-#        v = self.v_conv(x)
-#        q = rearrange(q, "b l (g c) -> (b g) c l", g=self.num_heads)
-#        k = rearrange(k, "b (g c) h w -> (b g) c (h w)", g=self.num_heads)
-#        v = rearrange(v, "b (g c) h w -> (b g) c (h w)", g=self.num_heads)
-#        a = torch.einsum("b c s, b c t -> b s t", q, k) / self.dim ** 0.5
-#        a = self.dropout(torch.softmax(a, dim=-1))
-#        o = torch.einsum("b s t, b c t -> b c s", a, v)
-#        o = rearrange(o, "(b g) c (h w) -> b (g c) h w", g=self.num_heads, w=x.shape[-1])
-#        return x + self.o_conv(o)
-
 
 class UNet(nn.Module):
     """
@@ -343,7 +268,7 @@ class UNet(nn.Module):
 
         self.init_embed = nn.Conv2d(in_dim, embed_dim, 1)
         self.time_embed = PositionalEmbedding(embed_dim)
-        self.character_embed = nn.Embedding(num_characters, characters_embed_dim) # tro add
+        self.character_embed = nn.Embedding(num_characters, characters_embed_dim)
 
         self.down_blocks = nn.ModuleList()
         self.up_blocks = nn.ModuleList()
@@ -360,22 +285,18 @@ class UNet(nn.Module):
             is_last = idx == len(all_dims) - 2
             self.down_blocks.extend(nn.ModuleList([
                 BasicBlock(in_c, in_c, embed_dim),
-                # CrossAttentionImpression(in_c), # tro add
-                CrossAttentionPart(dim_image = in_c, dim_text = part_dim, dim = in_c, dropout_prob = dropout_prob), # tro add
+                CrossAttentionPart(dim_image=in_c, dim_text=part_dim, dim=in_c, dropout_prob=dropout_prob),
                 BasicBlock(in_c, in_c, embed_dim),
-                # CrossAttentionLetter(in_c), # tro add
-                CrossAttentionCharacter(dim_image = in_c, dim_text=characters_embed_dim, dim = in_c, dropout_prob = dropout_prob), # tro add
+                CrossAttentionCharacter(dim_image=in_c, dim_text=characters_embed_dim, dim=in_c, dropout_prob=dropout_prob),
                 nn.Conv2d(in_c, out_c, 3, 2, 1) if not is_last else nn.Conv2d(in_c, out_c, 1),
             ]))
 
         '''Mid blocks'''
         self.mid_blocks = nn.ModuleList([
             BasicBlock(all_dims[-1], all_dims[-1], embed_dim),
-            # CrossAttentionImpression(all_dims[-1]), # tro add
-            CrossAttentionPart(dim_image = all_dims[-1], dim_text = part_dim, dim = all_dims[-1], dropout_prob = dropout_prob), # tro add
-            SelfAttention2d(all_dims[-1], dropout_prob = dropout_prob),
-            # CrossAttentionLetter(all_dims[-1]), # tro add
-            CrossAttentionCharacter(dim_image = all_dims[-1], dim_text = characters_embed_dim, dim = all_dims[-1], dropout_prob = dropout_prob), # tro add
+            CrossAttentionPart(dim_image=all_dims[-1], dim_text=part_dim, dim=all_dims[-1], dropout_prob=dropout_prob),
+            SelfAttention2d(all_dims[-1], dropout_prob=dropout_prob),
+            CrossAttentionCharacter(dim_image=all_dims[-1], dim_text=characters_embed_dim, dim=all_dims[-1], dropout_prob=dropout_prob),
             BasicBlock(all_dims[-1], all_dims[-1], embed_dim),
         ])
 
@@ -388,11 +309,9 @@ class UNet(nn.Module):
             is_last = idx == len(all_dims) - 2
             self.up_blocks.extend(nn.ModuleList([
                 BasicBlock(in_c + skip_c, in_c, embed_dim),
-                # CrossAttentionImpression(in_c), # tro add
-                CrossAttentionPart(dim_image = in_c, dim_text = part_dim, dim = in_c, dropout_prob = dropout_prob), # tro add
+                CrossAttentionPart(dim_image=in_c, dim_text=part_dim, dim=in_c, dropout_prob=dropout_prob),
                 BasicBlock(in_c + skip_c, in_c, embed_dim),
-                # CrossAttentionLetter(in_c), # tro add
-                CrossAttentionCharacter(dim_image = in_c, dim_text = characters_embed_dim, dim = in_c, dropout_prob = dropout_prob), # tro add
+                CrossAttentionCharacter(dim_image=in_c, dim_text=characters_embed_dim, dim=in_c, dropout_prob=dropout_prob),
                 nn.ConvTranspose2d(in_c, out_c, 2, 2) if not is_last else nn.Conv2d(in_c, out_c, 1),
             ]))
 
@@ -401,9 +320,8 @@ class UNet(nn.Module):
             nn.Conv2d(embed_dim, in_dim, 1, bias=True),
         ])
 
-    # tro add label, now it's conditioned diffusion
     def forward(self, x, t, label):
-        character, part = label # character: (bsz, ), part: (bsz, dim_part)
+        character, part = label
         x = self.init_embed(x)
         t = self.time_embed(t)
 
@@ -421,9 +339,9 @@ class UNet(nn.Module):
             if isinstance(block, BasicBlock):
                 x = block(x, t)
                 skip_conns.append(x)
-            elif isinstance(block, CrossAttentionCharacter): # tro add
+            elif isinstance(block, CrossAttentionCharacter):
                 x = block(x, c)
-            elif isinstance(block, CrossAttentionPart): # tro add
+            elif isinstance(block, CrossAttentionPart):
                 x = block(x, p)
             else:
                 x = block(x)
@@ -431,9 +349,9 @@ class UNet(nn.Module):
         for block in self.mid_blocks:
             if isinstance(block, BasicBlock):
                 x = block(x, t)
-            elif isinstance(block, CrossAttentionCharacter): # tro add
+            elif isinstance(block, CrossAttentionCharacter):
                 x = block(x, c)
-            elif isinstance(block, CrossAttentionPart): # tro add
+            elif isinstance(block, CrossAttentionPart):
                 x = block(x, p)
             else:
                 x = block(x)
@@ -442,9 +360,9 @@ class UNet(nn.Module):
             if isinstance(block, BasicBlock):
                 x = torch.cat((x, skip_conns.pop()), dim=1)
                 x = block(x, t)
-            elif isinstance(block, CrossAttentionCharacter): # tro add
+            elif isinstance(block, CrossAttentionCharacter):
                 x = block(x, c)
-            elif isinstance(block, CrossAttentionPart): # tro add
+            elif isinstance(block, CrossAttentionPart):
                 x = block(x, p)
             else:
                 x = block(x)
