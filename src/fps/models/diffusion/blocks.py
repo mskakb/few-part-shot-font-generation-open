@@ -208,14 +208,22 @@ class ScaledDotProductAttention(nn.Module):
         attn_weight = self.dropout(attn_weight)
         return attn_weight @ v
 
-class CrossAttentionCharacter(nn.Module):
+class CrossAttention2dCond(nn.Module):
+    """Cross attention from 2D image features (query) to a conditioning sequence (key/value).
+
+    query: x    (B, C_img, H, W)
+    key/value: cond (B, L, D_cond)
     """
-    CrossAttention: cross attention between image and text.
-    query: x (image: B, C, H, W)
-    key: text (B, L, D)
-    value: text (B, L, D)
-    """
-    def __init__(self, dim_image, dim_text, dim, num_heads=8, dropout_prob=0.1):
+
+    def __init__(self, dim_image: int, dim_text: int, dim: int, num_heads: int = 8, dropout_prob: float = 0.1) -> None:
+        """
+        Args:
+            dim_image: Input channel size of the image feature map.
+            dim_text: Feature dimension of the conditioning sequence.
+            dim: Inner projection dimension (must be divisible by num_heads).
+            num_heads: Number of attention heads.
+            dropout_prob: Dropout probability applied to attention weights.
+        """
         super().__init__()
         self.dim_image = dim_image
         self.dim_text = dim_text
@@ -227,46 +235,31 @@ class CrossAttentionCharacter(nn.Module):
         self.o_conv = nn.Conv2d(dim, dim, 1, bias=True)
         self.scaled_dot_product_attention = ScaledDotProductAttention(dropout_prob)
 
-    def forward(self, x, text):
+    def forward(self, x: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
+        """
+        Args:
+            x: (B, C_img, H, W)
+            cond: (B, L, D_cond)
+        Returns:
+            torch.Tensor: (B, C_img, H, W)
+        """
         q = self.q_proj(x)
-        k = self.k_proj(text)
-        v = self.v_proj(text)
-        q = rearrange(q, "b (g c) h w -> (b g) (h w) c", g=self.num_heads) #b,1024,4,4->b*8,16,128
+        k = self.k_proj(cond)
+        v = self.v_proj(cond)
+        q = rearrange(q, "b (g c) h w -> (b g) (h w) c", g=self.num_heads)
         k = rearrange(k, "b l (g c) -> (b g) l c", g=self.num_heads)
         v = rearrange(v, "b l (g c) -> (b g) l c", g=self.num_heads)
         o = self.scaled_dot_product_attention(q, k, v, attn_mask=None)
         o = rearrange(o, "(b g) (h w) c -> b (g c) h w", g=self.num_heads, w=x.shape[-1])
         return x + self.o_conv(o)
 
-class CrossAttentionPart(nn.Module):
-    """
-    CrossAttention: cross attention between image and text.
-    query: x (image: B, C, H, W)
-    key: text (B, L, D)
-    value: text (B, L, D)
-    """
-    def __init__(self, dim_image, dim_text, dim, num_heads=8, dropout_prob=0.1):
-        super().__init__()
-        self.dim_image = dim_image
-        self.dim_text = dim_text
-        self.dim = dim
-        self.num_heads = num_heads
-        self.q_proj = nn.Conv2d(dim_image, dim, 1, bias=True)
-        self.k_proj = nn.Linear(dim_text, dim, bias=True)
-        self.v_proj = nn.Linear(dim_text, dim, bias=True)
-        self.o_conv = nn.Conv2d(dim, dim, 1, bias=True)
-        self.scaled_dot_product_attention = ScaledDotProductAttention(dropout_prob)
 
-    def forward(self, x, text):
-        q = self.q_proj(x)
-        k = self.k_proj(text)
-        v = self.v_proj(text)
-        q = rearrange(q, "b (g c) h w -> (b g) (h w) c", g=self.num_heads) #b,1024,4,4->b*8,16,128
-        k = rearrange(k, "b l (g c) -> (b g) l c", g=self.num_heads)
-        v = rearrange(v, "b l (g c) -> (b g) l c", g=self.num_heads)
-        o = self.scaled_dot_product_attention(q, k, v, attn_mask=None)
-        o = rearrange(o, "(b g) (h w) c -> b (g c) h w", g=self.num_heads, w=x.shape[-1])
-        return x + self.o_conv(o)
+class CrossAttentionCharacter(CrossAttention2dCond):
+    """CrossAttention2dCond conditioned on character embeddings."""
+
+
+class CrossAttentionPart(CrossAttention2dCond):
+    """CrossAttention2dCond conditioned on part (style) embeddings."""
 
 # # tro add
 # class CrossAttentionLetter(nn.Module):
