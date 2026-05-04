@@ -15,6 +15,7 @@ dependencies = [
     "einops>=0.8.2",
     "opencv-python>=4.13.0.92",
     "pytorch-lightning==2.6.1",
+    "scipy>=1.17.1",
     "torch>=2.6.0",
     "torchaudio>=2.6.0",
     "torchvision>=0.21.0",

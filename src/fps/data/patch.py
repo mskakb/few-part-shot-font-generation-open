@@ -1,16 +1,31 @@
 """Keypoint extraction and patch cropping utilities using SIFT."""
 
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import cv2
 import numpy as np
 from PIL import Image
 
 
+class SIFTKeypoint(NamedTuple):
+    """SIFT keypoint with pixel coordinates and descriptor.
+
+    Attributes:
+        x: Horizontal pixel coordinate.
+        y: Vertical pixel coordinate.
+        descriptor: 128-dimensional SIFT descriptor vector (float32).
+    """
+
+    x: int
+    y: int
+    descriptor: np.ndarray
+
+
 def _suppress_nearby(
     keypoints: list[cv2.KeyPoint],
+    descriptors: np.ndarray,
     min_distance: float,
-) -> list[cv2.KeyPoint]:
+) -> tuple[list[cv2.KeyPoint], np.ndarray]:
     """Greedy distance-based suppression of nearby keypoints.
 
     Iterates keypoints in descending response order and discards any keypoint
@@ -18,20 +33,23 @@ def _suppress_nearby(
 
     Args:
         keypoints: Keypoints sorted by response strength (strongest first).
+        descriptors: Descriptor array of shape (N, 128) aligned with keypoints.
         min_distance: Minimum allowed pixel distance between kept keypoints.
 
     Returns:
-        Filtered keypoint list.
+        Tuple of (filtered keypoints, filtered descriptors).
     """
-    kept: list[cv2.KeyPoint] = []
-    for kp in keypoints:
+    kept_kps: list[cv2.KeyPoint] = []
+    kept_idx: list[int] = []
+    for i, kp in enumerate(keypoints):
         x, y = kp.pt
         if all(
             (x - kx) ** 2 + (y - ky) ** 2 >= min_distance ** 2
-            for kx, ky in (k.pt for k in kept)
+            for kx, ky in (k.pt for k in kept_kps)
         ):
-            kept.append(kp)
-    return kept
+            kept_kps.append(kp)
+            kept_idx.append(i)
+    return kept_kps, descriptors[kept_idx]
 
 
 def get_keypoints(
@@ -42,8 +60,8 @@ def get_keypoints(
     contrast_threshold: float = 0.04,
     edge_threshold: float = 10.0,
     sigma: float = 1.6,
-) -> list[tuple[int, int]]:
-    """Extract SIFT keypoints from a grayscale image.
+) -> list[SIFTKeypoint]:
+    """Extract SIFT keypoints and descriptors from a grayscale image.
 
     Args:
         image: Input image (converted to grayscale internally).
@@ -58,7 +76,7 @@ def get_keypoints(
         sigma: Gaussian sigma applied to the image at octave 0.
 
     Returns:
-        List of (x, y) keypoint coordinates in pixel space.
+        List of SIFTKeypoint (x, y, descriptor) sorted by response strength.
     """
     gray = np.array(image.convert("L"))
     sift = cv2.SIFT_create(
@@ -67,35 +85,47 @@ def get_keypoints(
         edgeThreshold=edge_threshold,
         sigma=sigma,
     )
-    keypoints = sift.detect(gray, None)
-    keypoints = sorted(keypoints, key=lambda kp: kp.response, reverse=True)
+    keypoints, descriptors = sift.detectAndCompute(gray, None)
+    if not keypoints or descriptors is None:
+        return []
+    order = sorted(range(len(keypoints)), key=lambda i: keypoints[i].response, reverse=True)
+    keypoints = [keypoints[i] for i in order]
+    descriptors = descriptors[order]
     if min_distance is not None:
-        keypoints = _suppress_nearby(keypoints, min_distance)
+        keypoints, descriptors = _suppress_nearby(keypoints, descriptors, min_distance)
     if n_keypoints is not None:
         keypoints = keypoints[:n_keypoints]
-    return [(int(kp.pt[0]), int(kp.pt[1])) for kp in keypoints]
+        descriptors = descriptors[:n_keypoints]
+    return [
+        SIFTKeypoint(int(kp.pt[0]), int(kp.pt[1]), desc)
+        for kp, desc in zip(keypoints, descriptors)
+    ]
 
 
 def crop_patch(
     image: Image.Image,
-    keypoint: tuple[int, int],
+    keypoint: SIFTKeypoint | tuple[int, int],
     patch_size: int,
+    fill: int | tuple[int, ...] = 255,
 ) -> Image.Image:
     """Crop a square patch centred on a keypoint.
 
-    Regions that fall outside the image boundary are filled with white.
+    Regions that fall outside the image boundary are filled with fill.
 
     Args:
         image: Source image.
         keypoint: (x, y) centre coordinate of the patch.
         patch_size: Side length of the square patch in pixels.
+        fill: Pixel value used to pad out-of-boundary regions.
+            Passed directly to PIL.Image.new, so tuples are accepted for
+            multi-channel modes (e.g. ``(255, 255, 255)`` for RGB).
 
     Returns:
         Cropped patch as a PIL Image with the same mode as the input.
     """
-    x, y = keypoint
+    x, y = keypoint[0], keypoint[1]
     half = patch_size // 2
-    background = Image.new(image.mode, (patch_size, patch_size), color=255)
+    background = Image.new(image.mode, (patch_size, patch_size), color=fill)
     src_left = max(x - half, 0)
     src_top = max(y - half, 0)
     src_right = min(x + half, image.width)
@@ -109,8 +139,9 @@ def crop_patch(
 
 def crop_patches(
     image: Image.Image,
-    keypoints: list[tuple[int, int]],
+    keypoints: list[SIFTKeypoint] | list[tuple[int, int]],
     patch_size: int,
+    fill: int | tuple[int, ...] = 255,
 ) -> list[Image.Image]:
     """Crop patches for all given keypoints.
 
@@ -118,8 +149,9 @@ def crop_patches(
         image: Source image.
         keypoints: List of (x, y) centre coordinates.
         patch_size: Side length of each square patch in pixels.
+        fill: Pixel value used to pad out-of-boundary regions (forwarded to crop_patch).
 
     Returns:
         List of cropped patches in the same order as keypoints.
     """
-    return [crop_patch(image, kp, patch_size) for kp in keypoints]
+    return [crop_patch(image, kp, patch_size, fill) for kp in keypoints]
