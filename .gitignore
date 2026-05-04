@@ -13,7 +13,7 @@ build/
 .env.local
 
 # データファイル（大きいファイル）
-data/
+/data/
 *.csv
 *.parquet
 
