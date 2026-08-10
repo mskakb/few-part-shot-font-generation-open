@@ -1,0 +1,285 @@
+"""Measure generation quality on the frozen test set and draw the result figures.
+
+    python scripts/evaluate.py --checkpoint runs/diffusion_32/best.pt \\
+        --parts-config config/parts_32.yaml --num-parts 1 13 26
+
+Run it once per part size into the same --out-dir. Each run adds its own results
+files, and the Figure 8 panels are redrawn from everything present, so the two part
+sizes end up as two lines on one plot.
+
+Per-image rows are what gets written; aggregates are derived from them. Figure 9
+needs the individual values, and so does any later question about which fonts or
+letters a model struggles with.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import polars as pl
+import torch
+from torch.utils.data import DataLoader
+from tqdm import tqdm
+
+from fps.config import (
+    ConfigError,
+    DataConfig,
+    DiffusionConfig,
+    EncoderConfig,
+    PartsConfig,
+    add_config_arguments,
+    load_config,
+    split_overrides,
+)
+from fps.data.testset import TestsetDataset
+from fps.evaluation.generate import Generator, build_generator
+from fps.evaluation.metrics import (
+    MS_SSIM_MIN_SIZE,
+    detect_keypoints,
+    l1,
+    local_l1,
+    ms_ssim,
+    ssim,
+)
+from fps.evaluation.plots import plot_classwise, plot_metric_vs_num_parts
+from fps.utils import set_seed
+
+METRICS = ("l1", "local_l1", "ssim", "ms_ssim")
+
+
+def column_mean(results: pl.DataFrame, column: str) -> float:
+    """Mean of one metric column.
+
+    Args:
+        results: Per-image results.
+        column: Column to average.
+
+    Returns:
+        The mean, or NaN for an empty column. polars types an aggregate as any
+        scalar it could hold, so it is narrowed here rather than at each call.
+    """
+    value = results[column].mean()
+    return float(value) if isinstance(value, (int, float)) else float("nan")
+
+
+def results_name(part_size: int, num_parts: int) -> str:
+    """File name of the per-image results for one grid cell.
+
+    Args:
+        part_size: Side length of the parts.
+        num_parts: Number of parts conditioning each target.
+
+    Returns:
+        File name relative to the output directory.
+    """
+    return f"results_ps{part_size}_k{num_parts}.parquet"
+
+
+def evaluate_cell(
+    generator: Generator,
+    dataset: TestsetDataset,
+    characters: str,
+    batch_size: int,
+    num_steps: int,
+    local_patch_size: int,
+    device: torch.device,
+    num_workers: int,
+    with_ms_ssim: bool = True,
+) -> pl.DataFrame:
+    """Generate and score every target in one grid cell.
+
+    Args:
+        generator: Loaded generator.
+        dataset: Frozen test set for this cell.
+        characters: Character classes in label order.
+        batch_size: Targets generated at once.
+        num_steps: Reverse-process steps.
+        local_patch_size: Region size for the local L1 metric.
+        device: Device to run on.
+        num_workers: DataLoader workers.
+        with_ms_ssim: Whether to score MS-SSIM, which needs a minimum image size.
+
+    Returns:
+        One row per target, with font_id, char, char_idx and the metrics.
+    """
+    loader: DataLoader[dict[str, torch.Tensor]] = DataLoader(
+        dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers
+    )
+    rows: dict[str, list[float | int | str]] = {
+        "font_id": [],
+        "char": [],
+        "char_idx": [],
+        **{m: [] for m in METRICS},
+    }
+
+    for batch in tqdm(loader, desc="eval", leave=False):
+        target = batch["image"].to(device)
+        pred = generator.generate_batch(batch["parts"], batch["char_idx"], num_steps)
+        keypoints = detect_keypoints(target)
+
+        rows["font_id"].extend(int(v) for v in batch["font_id"])
+        rows["char_idx"].extend(int(v) for v in batch["char_idx"])
+        rows["char"].extend(characters[int(v)] for v in batch["char_idx"])
+        rows["l1"].extend(l1(pred, target).tolist())
+        rows["ssim"].extend(ssim(pred, target).tolist())
+        rows["ms_ssim"].extend(
+            ms_ssim(pred, target).tolist()
+            if with_ms_ssim
+            else [float("nan")] * len(pred)
+        )
+        rows["local_l1"].extend(
+            local_l1(pred, target, keypoints, local_patch_size).tolist()
+        )
+
+    return pl.DataFrame(rows)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point.
+
+    Args:
+        argv: Command line arguments, defaulting to sys.argv.
+
+    Returns:
+        Process exit code.
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_config_arguments(
+        parser,
+        data="config/data.yaml",
+        parts="config/parts_32.yaml",
+        encoder="config/encoder.yaml",
+        diffusion="config/diffusion.yaml",
+    )
+    parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, default=Path("runs/eval"))
+    parser.add_argument("--split", default="test", choices=("train", "valid", "test"))
+    parser.add_argument("--num-parts", type=int, nargs="+", default=[1, 13, 26])
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--num-steps", type=int, default=None)
+    parser.add_argument(
+        "--local-patch-size",
+        type=int,
+        default=None,
+        help="region size for local L1 (default: the configured part size)",
+    )
+    parser.add_argument(
+        "--exclude-source-char",
+        action="store_true",
+        help="for the one-shot ablation, where a part is a whole glyph",
+    )
+    parser.add_argument(
+        "--device", default="cuda" if torch.cuda.is_available() else "cpu"
+    )
+    parser.add_argument("--num-workers", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eta", type=float, default=1.0)
+    args = parser.parse_args(argv)
+
+    set_seed(args.seed)
+
+    try:
+        names = ["data", "parts", "encoder", "diffusion"]
+        overrides = split_overrides(args.overrides, names)
+        data_cfg = load_config(DataConfig, args.data_config, overrides["data"])
+        parts_cfg = load_config(PartsConfig, args.parts_config, overrides["parts"])
+        enc_cfg = load_config(EncoderConfig, args.encoder_config, overrides["encoder"])
+        diff_cfg = load_config(
+            DiffusionConfig, args.diffusion_config, overrides["diffusion"]
+        )
+    except ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+
+    root = Path(data_cfg.root)
+    characters = data_cfg.glyph.characters
+    num_steps = args.num_steps or diff_cfg.sample.num_steps
+    local_patch_size = args.local_patch_size or parts_cfg.part_size
+    device = torch.device(args.device)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        generator = build_generator(
+            args.checkpoint, data_cfg, enc_cfg, diff_cfg, device, args.eta, args.seed
+        )
+    except (FileNotFoundError, RuntimeError) as exc:
+        print(f"checkpoint error: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"part size {parts_cfg.part_size}, K={args.num_parts}, {num_steps} steps, "
+        f"local L1 patch {local_patch_size}"
+    )
+
+    # Checked up front rather than letting it fail after a run's worth of sampling.
+    with_ms_ssim = diff_cfg.image_size >= MS_SSIM_MIN_SIZE
+    if not with_ms_ssim:
+        print(
+            f"warning: image_size {diff_cfg.image_size} is below the "
+            f"{MS_SSIM_MIN_SIZE} MS-SSIM needs; that column will be NaN",
+            file=sys.stderr,
+        )
+
+    for k in args.num_parts:
+        try:
+            dataset = TestsetDataset(
+                root,
+                part_size=parts_cfg.part_size,
+                num_parts=k,
+                split=args.split,
+                seed=args.seed,
+                image_size=diff_cfg.image_size,
+                exclude_source_char=args.exclude_source_char,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"dataset error: {exc}", file=sys.stderr)
+            return 1
+
+        print(f"K={k}: {len(dataset)} targets")
+        results = evaluate_cell(
+            generator,
+            dataset,
+            characters,
+            args.batch_size,
+            num_steps,
+            local_patch_size,
+            device,
+            args.num_workers,
+            with_ms_ssim,
+        )
+        results = results.with_columns(
+            part_size=pl.lit(parts_cfg.part_size, dtype=pl.Int16),
+            num_parts=pl.lit(k, dtype=pl.Int16),
+        )
+        results.write_parquet(args.out_dir / results_name(parts_cfg.part_size, k))
+        means = {m: column_mean(results, m) for m in METRICS}
+        print("  " + "  ".join(f"{m}={v:.4f}" for m, v in means.items()))
+
+    # Redraw from every cell present, so a second run with the other part size
+    # extends the figures rather than replacing them.
+    files = sorted(args.out_dir.glob("results_ps*_k*.parquet"))
+    combined = pl.concat([pl.read_parquet(f) for f in files], how="vertical")
+
+    summary = (
+        combined.group_by("part_size", "num_parts")
+        .agg([pl.len().alias("n")] + [pl.col(m).mean().alias(m) for m in METRICS])
+        .sort("part_size", "num_parts")
+    )
+    (args.out_dir / "summary.json").write_text(
+        json.dumps(summary.to_dicts(), indent=2), encoding="utf-8"
+    )
+    print(summary)
+
+    plot_metric_vs_num_parts(combined, args.out_dir / "fig8_metrics_vs_k.png")
+    for (part_size, k), group in combined.group_by(
+        ["part_size", "num_parts"], maintain_order=True
+    ):
+        plot_classwise(group, args.out_dir / f"fig9_classwise_ps{part_size}_k{k}.png")
+
+    print(f"wrote results and figures to {args.out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

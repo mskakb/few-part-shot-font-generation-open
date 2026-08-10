@@ -244,4 +244,7 @@ def to_image_range(x: torch.Tensor) -> torch.Tensor:
     Returns:
         Samples clamped and rescaled to [0, 1].
     """
-    return (x.clamp(-1, 1) + 1) / 2
+    # The second clamp is not redundant: in float32 the rescale of an input at
+    # exactly -1 or 1 can land a hair outside the range, which strict validators
+    # such as piq's reject.
+    return ((x.clamp(-1, 1) + 1) / 2).clamp(0, 1)

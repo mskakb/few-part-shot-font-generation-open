@@ -59,6 +59,31 @@ class Generator:
         samples = self.sampler.sample(cond, len(char_indices), self.device, num_steps)
         return to_image_range(samples)
 
+    @torch.no_grad()
+    def generate_batch(
+        self, parts: torch.Tensor, char_indices: torch.Tensor, num_steps: int
+    ) -> torch.Tensor:
+        """Generate one image per item, each from its own part set.
+
+        This is the evaluation counterpart of ``generate``: there every character
+        shares one part set, whereas the frozen test set gives each target glyph its
+        own.
+
+        Args:
+            parts: Part sets of shape (B, N, 1, P, P), in [0, 1].
+            char_indices: Character label indices of shape (B,).
+            num_steps: Reverse-process steps.
+
+        Returns:
+            Images of shape (B, 1, S, S) in [0, 1].
+        """
+        style = self.encoder(parts.to(self.device))  # (B, D)
+        char_indices = char_indices.to(self.device)
+        samples = self.sampler.sample(
+            [char_indices, style], len(char_indices), self.device, num_steps
+        )
+        return to_image_range(samples)
+
 
 def build_generator(
     checkpoint: str | Path,

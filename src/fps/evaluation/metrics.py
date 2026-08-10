@@ -30,6 +30,10 @@ _BACKGROUND = 1.0
 # fall below the 11-pixel SSIM window. These are the weights the original code used.
 MS_SSIM_WEIGHTS = (0.45, 0.3, 0.25)
 
+# Each extra scale halves the image, and the coarsest one still needs to hold the
+# 11-pixel SSIM window. Three scales therefore need 41x41, which 96x96 clears.
+MS_SSIM_MIN_SIZE = 2 ** (len(MS_SSIM_WEIGHTS) - 1) * 10 + 1
+
 
 def _check_pair(pred: torch.Tensor, target: torch.Tensor) -> None:
     """Validate that two batches can be compared.
@@ -89,8 +93,17 @@ def ms_ssim(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         Tensor of shape (B,), higher being better. Degenerate pairs can make the
         multi-scale product undefined; those entries come back as 0 rather than NaN,
         matching how the original evaluator handled them.
+
+    Raises:
+        ValueError: If the images are too small for the configured scale count.
     """
     _check_pair(pred, target)
+    if min(pred.shape[-2:]) < MS_SSIM_MIN_SIZE:
+        raise ValueError(
+            f"MS-SSIM over {len(MS_SSIM_WEIGHTS)} scales needs images of at least "
+            f"{MS_SSIM_MIN_SIZE}x{MS_SSIM_MIN_SIZE}, got "
+            f"{pred.shape[-2]}x{pred.shape[-1]}"
+        )
     weights = torch.tensor(MS_SSIM_WEIGHTS, device=pred.device, dtype=pred.dtype)
     value = cast(
         torch.Tensor,

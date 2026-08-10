@@ -45,6 +45,9 @@ def load_gray(path: Path, size: int | None = None) -> torch.Tensor:
         tensor = F.interpolate(
             tensor.unsqueeze(0), size=(size, size), mode="bilinear", antialias=True
         ).squeeze(0)
+        # Resampling can land a hair outside [0, 1] in float32, which strict
+        # validators such as piq's reject.
+        tensor = tensor.clamp(0.0, 1.0)
     return tensor
 
 
