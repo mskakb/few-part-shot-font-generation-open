@@ -14,6 +14,7 @@ letters a model struggles with.
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -33,6 +34,8 @@ from fps.config import (
     split_overrides,
 )
 from fps.data.testset import TestsetDataset
+from fps.evaluation.classifier import load_classifier
+from fps.evaluation.fid import classification_accuracy, grouped_fid
 from fps.evaluation.generate import Generator, build_generator
 from fps.evaluation.metrics import (
     MS_SSIM_MIN_SIZE,
@@ -46,6 +49,24 @@ from fps.evaluation.plots import plot_classwise, plot_metric_vs_num_parts
 from fps.utils import set_seed
 
 METRICS = ("l1", "local_l1", "ssim", "ms_ssim")
+
+
+def json_safe(value: object) -> object:
+    """Replace NaN with null so the output is valid JSON.
+
+    json.dumps emits a bare ``NaN`` token by default, which strict parsers reject.
+    NaN is a real outcome here -- a metric can be undefined for a cell -- so it is
+    represented rather than dropped.
+
+    Args:
+        value: Any value headed for the summary file.
+
+    Returns:
+        The value, or None if it is a NaN float.
+    """
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value
 
 
 def column_mean(results: pl.DataFrame, column: str) -> float:
@@ -86,7 +107,7 @@ def evaluate_cell(
     device: torch.device,
     num_workers: int,
     with_ms_ssim: bool = True,
-) -> pl.DataFrame:
+) -> tuple[pl.DataFrame, torch.Tensor, torch.Tensor]:
     """Generate and score every target in one grid cell.
 
     Args:
@@ -101,7 +122,9 @@ def evaluate_cell(
         with_ms_ssim: Whether to score MS-SSIM, which needs a minimum image size.
 
     Returns:
-        One row per target, with font_id, char, char_idx and the metrics.
+        Tuple of the per-target rows and the target and generated images. The images
+        are kept because FID is a set-level statistic and cannot be accumulated a
+        row at a time.
     """
     loader: DataLoader[dict[str, torch.Tensor]] = DataLoader(
         dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers
@@ -113,6 +136,8 @@ def evaluate_cell(
         **{m: [] for m in METRICS},
     }
 
+    reals: list[torch.Tensor] = []
+    fakes: list[torch.Tensor] = []
     for batch in tqdm(loader, desc="eval", leave=False):
         target = batch["image"].to(device)
         pred = generator.generate_batch(batch["parts"], batch["char_idx"], num_steps)
@@ -131,8 +156,10 @@ def evaluate_cell(
         rows["local_l1"].extend(
             local_l1(pred, target, keypoints, local_patch_size).tolist()
         )
+        reals.append(target.cpu())
+        fakes.append(pred.cpu())
 
-    return pl.DataFrame(rows)
+    return pl.DataFrame(rows), torch.cat(reals), torch.cat(fakes)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -175,6 +202,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--eta", type=float, default=1.0)
+    parser.add_argument(
+        "--style-classifier",
+        type=Path,
+        default=None,
+        help="checkpoint from train_classifier.py --mode style, enabling StyleFID",
+    )
+    parser.add_argument(
+        "--content-classifier",
+        type=Path,
+        default=None,
+        help="checkpoint from train_classifier.py --mode content, enabling "
+        "ContentFID and content accuracy",
+    )
     args = parser.parse_args(argv)
 
     set_seed(args.seed)
@@ -212,6 +252,28 @@ def main(argv: list[str] | None = None) -> int:
         f"local L1 patch {local_patch_size}"
     )
 
+    # Loaded up front rather than after a run's worth of sampling.
+    try:
+        style_model = (
+            load_classifier(args.style_classifier, device)
+            if args.style_classifier
+            else None
+        )
+        content_model = (
+            load_classifier(args.content_classifier, device)
+            if args.content_classifier
+            else None
+        )
+    except (FileNotFoundError, RuntimeError) as exc:
+        print(f"classifier error: {exc}", file=sys.stderr)
+        return 1
+    if style_model is None and content_model is None:
+        print(
+            "note: no classifier given, so StyleFID and ContentFID are skipped; "
+            "train them with scripts/train_classifier.py",
+            file=sys.stderr,
+        )
+
     # Checked up front rather than letting it fail after a run's worth of sampling.
     with_ms_ssim = diff_cfg.image_size >= MS_SSIM_MIN_SIZE
     if not with_ms_ssim:
@@ -221,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
+    set_summary: dict[tuple[int, int], dict[str, float]] = {}
     for k in args.num_parts:
         try:
             dataset = TestsetDataset(
@@ -237,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         print(f"K={k}: {len(dataset)} targets")
-        results = evaluate_cell(
+        results, reals, fakes = evaluate_cell(
             generator,
             dataset,
             characters,
@@ -254,7 +317,30 @@ def main(argv: list[str] | None = None) -> int:
         )
         results.write_parquet(args.out_dir / results_name(parts_cfg.part_size, k))
         means = {m: column_mean(results, m) for m in METRICS}
-        print("  " + "  ".join(f"{m}={v:.4f}" for m, v in means.items()))
+
+        # FID is a property of a set, so it is computed once per cell rather than
+        # per row, and grouped the way the reference implementation groups it:
+        # by font for style, by character for content.
+        set_metrics: dict[str, float] = {}
+        if style_model is not None:
+            value, _ = grouped_fid(
+                reals, fakes, results["font_id"].to_list(), style_model
+            )
+            set_metrics["style_fid"] = value
+        if content_model is not None:
+            value, _ = grouped_fid(
+                reals, fakes, results["char_idx"].to_list(), content_model
+            )
+            set_metrics["content_fid"] = value
+            set_metrics["content_acc"] = classification_accuracy(
+                content_model, fakes, results["char_idx"].to_list()
+            )
+        set_summary[(parts_cfg.part_size, k)] = set_metrics
+
+        print(
+            "  "
+            + "  ".join(f"{m}={v:.4f}" for m, v in {**means, **set_metrics}.items())
+        )
 
     # Redraw from every cell present, so a second run with the other part size
     # extends the figures rather than replacing them.
@@ -266,8 +352,14 @@ def main(argv: list[str] | None = None) -> int:
         .agg([pl.len().alias("n")] + [pl.col(m).mean().alias(m) for m in METRICS])
         .sort("part_size", "num_parts")
     )
+    # Merged with whatever this run measured; cells from earlier runs keep the
+    # per-image metrics they already have and simply carry no FID entry.
+    rows = summary.to_dicts()
+    for row in rows:
+        row.update(set_summary.get((row["part_size"], row["num_parts"]), {}))
+    safe = [{k: json_safe(v) for k, v in row.items()} for row in rows]
     (args.out_dir / "summary.json").write_text(
-        json.dumps(summary.to_dicts(), indent=2), encoding="utf-8"
+        json.dumps(safe, indent=2), encoding="utf-8"
     )
     print(summary)
 

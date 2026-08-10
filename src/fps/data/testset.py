@@ -24,17 +24,30 @@ from fps.data.build import FONTS_PARQUET, GLYPHS_PARQUET, parts_parquet_name
 from fps.data.dataset import Split, load_gray
 
 
-def testset_name(part_size: int, num_parts: int) -> str:
+def testset_name(
+    part_size: int,
+    num_parts: int,
+    split: Split = "test",
+    exclude_source_char: bool = False,
+) -> str:
     """File name of the frozen evaluation set for one grid cell.
+
+    Every argument that changes the contents appears in the name. Leaving any of
+    them out would let a cached file from one setting be served for another, which
+    fails silently: the evaluation simply runs against the wrong targets.
 
     Args:
         part_size: Side length of the parts in pixels.
         num_parts: Number of parts conditioning each target.
+        split: Split the evaluation set covers.
+        exclude_source_char: Whether parts from the target's own character are
+            excluded.
 
     Returns:
         File name relative to the dataset root.
     """
-    return f"testset_{part_size}_{num_parts}.parquet"
+    suffix = "_noself" if exclude_source_char else ""
+    return f"testset_{split}_{part_size}_{num_parts}{suffix}.parquet"
 
 
 def build_testset(
@@ -155,7 +168,7 @@ def load_or_build_testset(
     Returns:
         The evaluation set.
     """
-    path = Path(root) / testset_name(part_size, num_parts)
+    path = Path(root) / testset_name(part_size, num_parts, split, exclude_source_char)
     if path.exists():
         return pl.read_parquet(path)
 

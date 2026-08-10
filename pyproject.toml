@@ -57,7 +57,8 @@ line-length = 88
 [tool.mypy]
 strict = true
 
-# piq ships no type stubs, so its returns arrive as Any and are cast at the call site.
+# Neither piq nor torchvision ships type stubs, so their returns arrive as Any and
+# are cast at the call site.
 [[tool.mypy.overrides]]
-module = ["piq.*"]
+module = ["piq.*", "torchvision.*"]
 ignore_missing_imports = true
