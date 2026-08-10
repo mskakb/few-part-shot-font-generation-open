@@ -263,7 +263,16 @@ class UNet(nn.Module):
     """
     Simple implementation that closely mimics the one by Phil Wang (lucidrains).
     """
-    def __init__(self, in_dim, embed_dim, dim_scales, num_characters, characters_embed_dim, part_dim, dropout_prob=0.):
+    def __init__(
+        self,
+        in_dim: int,
+        embed_dim: int,
+        dim_scales: list[int],
+        num_characters: int,
+        characters_embed_dim: int,
+        part_dim: int,
+        dropout_prob: float = 0.0,
+    ) -> None:
         super().__init__()
 
         self.init_embed = nn.Conv2d(in_dim, embed_dim, 1)

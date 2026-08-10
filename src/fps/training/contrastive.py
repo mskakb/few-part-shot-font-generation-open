@@ -10,7 +10,7 @@ import json
 import random
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -18,29 +18,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-
-class Logger(Protocol):
-    """Sink for scalar metrics, satisfied by wandb and by the no-op default."""
-
-    def log(self, metrics: dict[str, float], step: int) -> None:
-        """Record one step's metrics.
-
-        Args:
-            metrics: Metric name to value.
-            step: Step the metrics belong to.
-        """
-
-
-class NullLogger:
-    """Logger that discards everything, so wandb stays optional."""
-
-    def log(self, metrics: dict[str, float], step: int) -> None:
-        """Discard the metrics.
-
-        Args:
-            metrics: Ignored.
-            step: Ignored.
-        """
+from fps.training.logging import Logger, NullLogger
 
 
 def info_nce(

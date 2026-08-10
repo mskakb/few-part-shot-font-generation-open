@@ -67,7 +67,7 @@ class DiffusionModel(nn.Module):
         self.register_buffer("alpha_t", alpha_t)
         self.register_buffer("sigma_t", sigma_t)
 
-    def loss(self, x, label):
+    def loss(self, x: torch.Tensor, label: list[torch.Tensor]) -> torch.Tensor:
         """
         Returns
         -------

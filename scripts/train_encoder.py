@@ -25,43 +25,9 @@ from fps.config import (
 )
 from fps.data.dataset import Split, build_dataset_from_config
 from fps.models.encoder import Encoder
-from fps.training.contrastive import ContrastiveTrainer, Logger
+from fps.training.contrastive import ContrastiveTrainer
+from fps.training.logging import make_logger
 from fps.utils import count_parameters, set_seed
-
-
-def make_logger(project: str | None, name: str) -> Logger | None:
-    """Create a wandb logger if requested and importable.
-
-    Args:
-        project: wandb project, or None to log nothing.
-        name: Run name.
-
-    Returns:
-        A logger, or None to fall back to the trainer's no-op sink.
-    """
-    if project is None:
-        return None
-    try:
-        import wandb  # type: ignore[import-not-found]
-    except ImportError:
-        print("wandb is not installed; continuing without it", file=sys.stderr)
-        return None
-
-    run = wandb.init(project=project, name=name)
-
-    class WandbLogger:
-        """Forwards metrics to an active wandb run."""
-
-        def log(self, metrics: dict[str, float], step: int) -> None:
-            """Send one step's metrics to wandb.
-
-            Args:
-                metrics: Metric name to value.
-                step: Step the metrics belong to.
-            """
-            run.log(metrics, step=step)
-
-    return WandbLogger()
 
 
 def main(argv: list[str] | None = None) -> int:
