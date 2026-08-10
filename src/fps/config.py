@@ -627,31 +627,41 @@ class EncoderModelConfig:
 class EncoderTrainConfig:
     """Stage 1 contrastive pre-training settings.
 
+    The paper's 63 negative samples are not configured here: the loss draws its
+    negatives from the rest of the batch, so their number is ``batch_size - 1`` by
+    construction. Exposing it as a field would let it disagree with ``batch_size``,
+    and lowering ``batch_size`` to fit a GPU is the most common override there is.
+
     Attributes:
         num_parts: Range the part-set size is sampled from.
-        batch_size: Mini-batch size.
-        num_negatives: Negative samples per anchor. With in-batch negatives this is
-            ``batch_size - 1``; it is kept explicit because the paper states it.
+        batch_size: Mini-batch size. With the paper's 64 this gives its 63 negatives.
         temperature: InfoNCE temperature.
         lr: Adam learning rate.
+        max_epochs: Upper bound on epochs. The paper reports only early stopping, so
+            this is a safety bound rather than a tuned value.
         early_stop_epochs: Epochs without validation improvement before stopping.
     """
 
     num_parts: NumPartsRange = field(default_factory=NumPartsRange)
     batch_size: int = 64
-    num_negatives: int = 63
     temperature: float = 1.0
     lr: float = 1e-4
+    max_epochs: int = 10000
     early_stop_epochs: int = 500
 
+    @property
+    def num_negatives(self) -> int:
+        """Negatives per anchor, fixed by the in-batch loss to ``batch_size - 1``."""
+        return self.batch_size - 1
+
     def __post_init__(self) -> None:
-        if self.batch_size <= 0:
-            raise ValueError(f"batch_size must be positive, got {self.batch_size}")
-        if not 0 < self.num_negatives < self.batch_size:
+        if self.batch_size <= 1:
             raise ValueError(
-                f"num_negatives ({self.num_negatives}) must be between 1 and "
-                f"batch_size - 1 ({self.batch_size - 1})"
+                f"batch_size must be at least 2 so the loss has a negative, got "
+                f"{self.batch_size}"
             )
+        if self.max_epochs <= 0:
+            raise ValueError(f"max_epochs must be positive, got {self.max_epochs}")
         if self.temperature <= 0:
             raise ValueError(f"temperature must be positive, got {self.temperature}")
         if self.lr <= 0:

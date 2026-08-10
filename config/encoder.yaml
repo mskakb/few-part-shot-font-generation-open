@@ -21,10 +21,12 @@ train:
   num_parts:
     min: 1
     max: 8
+  # The loss takes its negatives from the rest of the batch, so the paper's 63
+  # negatives follow from its batch size of 64 and are not configured separately.
   batch_size: 64
-  # With in-batch negatives this is batch_size - 1; stated explicitly in the paper.
-  num_negatives: 63
   temperature: 1.0
   lr: 1.0e-4
+  # Safety bound only. The paper reports early stopping, not an epoch count.
+  max_epochs: 10000
   # Patience: epochs without validation improvement before training stops.
   early_stop_epochs: 500
