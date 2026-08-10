@@ -305,6 +305,7 @@ source = { editable = "." }
 dependencies = [
     { name = "einops" },
     { name = "opencv-python" },
+    { name = "pillow" },
     { name = "piq" },
     { name = "polars" },
     { name = "pytorch-lightning" },
@@ -331,6 +332,7 @@ dev = [
 requires-dist = [
     { name = "einops", specifier = ">=0.8.2" },
     { name = "opencv-python", specifier = ">=4.13.0.92" },
+    { name = "pillow", specifier = ">=12.1.1" },
     { name = "piq", specifier = ">=0.8.0" },
     { name = "polars", specifier = ">=1.43.2" },
     { name = "pytorch-lightning", specifier = "==2.6.1" },

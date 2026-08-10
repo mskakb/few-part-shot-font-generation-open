@@ -25,6 +25,7 @@ dependencies = [
     "polars>=1.43.2",
     "tqdm>=4.67.3",
     "piq>=0.8.0",
+    "pillow>=12.1.1",
 ]
 
 [[tool.uv.index]]
