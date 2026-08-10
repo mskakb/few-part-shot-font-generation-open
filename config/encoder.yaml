@@ -1,0 +1,30 @@
+# Stage 1: DeepSets style encoder, pre-trained with InfoNCE contrastive learning.
+#
+# Write floats with a decimal point in the mantissa: YAML reads `1e-4` as a string,
+# only `1.0e-4` is a number.
+
+model:
+  in_channels: 1
+  # Integers are conv output channels, M is a max-pool. Keep the pooling token as M:
+  # YAML would turn tokens like `on` or `no` into booleans.
+  layers_list: [32, 32, M, 64, 64, M, 128, 128, M, 256, 256]
+  out_dim: 256
+  phi_hidden_dim: 512
+  # Adaptive pooling is what lets one encoder take 32x32 and 64x64 parts unchanged,
+  # so parts are fed at their native size with no resize.
+  phi_ada_pool_size: 7
+  dropout: 0.0
+
+train:
+  # The part-set size is redrawn from this range every step, so the encoder stays
+  # robust to how many parts a user supplies.
+  num_parts:
+    min: 1
+    max: 8
+  batch_size: 64
+  # With in-batch negatives this is batch_size - 1; stated explicitly in the paper.
+  num_negatives: 63
+  temperature: 1.0
+  lr: 1.0e-4
+  # Patience: epochs without validation improvement before training stops.
+  early_stop_epochs: 500

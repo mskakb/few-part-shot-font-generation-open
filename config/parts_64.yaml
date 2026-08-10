@@ -1,0 +1,29 @@
+# Part extraction with 64x64 parts.
+#
+# Identical to config/parts_32.yaml apart from `part_size`. Larger parts carry more
+# global cues, which the paper shows improves every metric.
+#
+# Write floats with a decimal point in the mantissa: YAML reads `1e-4` as a string,
+# only `1.0e-4` is a number.
+
+k: 26
+part_size: 64
+
+sift:
+  n_octave_layers: 3
+  contrast_threshold: 0.04
+  edge_threshold: 10.0
+  sigma: 1.6
+
+# Minimum pixel distance between kept keypoints; null disables suppression.
+min_distance: null
+
+# Parts at or below this normalised pixel standard deviation are dropped as blank
+# background, which the paper excludes from valid design components.
+min_std: 0.0
+
+kmedoids:
+  metric: euclidean
+  max_iter: 100
+  # Separate from the training seed so part extraction stays reproducible on its own.
+  seed: 42

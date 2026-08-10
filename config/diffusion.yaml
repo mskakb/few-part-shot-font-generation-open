@@ -1,0 +1,37 @@
+# Stage 2: class- and style-conditioned diffusion model.
+#
+# Write floats with a decimal point in the mantissa: YAML reads `1e-4` as a string,
+# only `1.0e-4` is a number.
+
+# Generation resolution. Glyphs are rendered at data.yaml's render_size (128) and
+# resized to this in the Dataset; that is the only place the two resolutions meet.
+image_size: 96
+
+unet:
+  embed_dim: 32
+  dim_scales: [1, 2, 4, 8]
+  # The 26-way one-hot character class is embedded to this width.
+  characters_embed_dim: 256
+  # Must match model.out_dim in config/encoder.yaml.
+  part_dim: 256
+  dropout: 0.0
+
+diffusion:
+  num_timesteps: 1000
+  target_type: pred_eps
+  noise_schedule_type: cosine
+  loss_type: l2
+  gamma_type: ddpm
+
+train:
+  num_parts:
+    min: 1
+    max: 8
+  batch_size: 64
+  lr: 1.0e-4
+  iterations: 200000
+  # The style encoder keeps training alongside the U-Net.
+  finetune_encoder: true
+
+sample:
+  num_steps: 200

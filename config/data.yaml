@@ -1,0 +1,12 @@
+# Dataset location and glyph rendering settings, shared by every stage.
+#
+# Glyphs are rendered at 128x128 and parts are extracted at that resolution.
+# The diffusion model works at the smaller `image_size` in config/diffusion.yaml;
+# the resize between the two happens in the Dataset and nowhere else.
+
+# Directory holding glyph images, part images and the Parquet indexes.
+root: data
+
+glyph:
+  render_size: 128
+  characters: ABCDEFGHIJKLMNOPQRSTUVWXYZ
