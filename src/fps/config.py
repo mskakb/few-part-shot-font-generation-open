@@ -325,6 +325,40 @@ def apply_overrides(data: dict[str, Any], overrides: Sequence[str]) -> dict[str,
     return result
 
 
+def split_overrides(
+    overrides: Sequence[str], names: Sequence[str]
+) -> dict[str, list[str]]:
+    """Route ``NAME.KEY=VALUE`` overrides to the config file each one targets.
+
+    A script usually loads several config files, so an override has to say which one
+    it means: ``--set parts.k=8`` and ``--set data.root=/tmp/ds`` land in different
+    files. An unrecognised prefix is an error rather than a silent no-op.
+
+    Args:
+        overrides: Override strings, each prefixed with a config name.
+        names: Config names the script accepts, e.g. ``["data", "parts"]``.
+
+    Returns:
+        Mapping from config name to that config's overrides, prefix stripped.
+
+    Raises:
+        ConfigError: If an override has no prefix or an unknown one.
+    """
+    routed: dict[str, list[str]] = {name: [] for name in names}
+    for item in overrides:
+        key, sep, _ = item.partition("=")
+        if not sep:
+            raise ConfigError(f"override {item!r} must be of the form NAME.KEY=VALUE")
+        prefix, dot, rest = key.partition(".")
+        if not dot or prefix not in routed:
+            raise ConfigError(
+                f"override {item!r} must start with one of "
+                f"{', '.join(f'{n}.' for n in names)}"
+            )
+        routed[prefix].append(f"{rest}={item.partition('=')[2]}")
+    return routed
+
+
 def load_config(
     cls: type[T], path: str | Path, overrides: Sequence[str] | None = None
 ) -> T:
@@ -370,13 +404,17 @@ def add_config_arguments(parser: argparse.ArgumentParser, **defaults: str) -> No
             metavar="PATH",
             help=f"path to the {name} config file (default: {default})",
         )
+    names = ", ".join(sorted(defaults))
     parser.add_argument(
         "--set",
         dest="overrides",
         action="append",
         default=[],
-        metavar="KEY=VALUE",
-        help="override a config value, e.g. --set train.batch_size=32 (repeatable)",
+        metavar="NAME.KEY=VALUE",
+        help=(
+            "override a config value, prefixed with the config it belongs to "
+            f"(one of: {names}); e.g. --set encoder.train.batch_size=32. Repeatable."
+        ),
     )
 
 
@@ -414,16 +452,55 @@ class GlyphConfig:
 
 
 @dataclass(frozen=True)
+class SplitConfig:
+    """Font-family-level train/valid/test split.
+
+    Splitting by family rather than by font is what keeps near-identical weights of
+    the same typeface out of two different splits.
+
+    ``train`` and ``test`` take ``floor(n_families * ratio)`` families and ``valid``
+    takes the remainder, so the three counts always sum to the family count. For the
+    paper's 1,804 families the defaults reproduce its 1443 / 181 / 180 split.
+
+    Attributes:
+        seed: Seed for the family shuffle, fixed so the split is reproducible.
+        train_ratio: Fraction of families assigned to train.
+        test_ratio: Fraction of families assigned to test.
+    """
+
+    seed: int = 42
+    train_ratio: float = 0.8
+    test_ratio: float = 0.1
+
+    def __post_init__(self) -> None:
+        if not 0 < self.train_ratio < 1:
+            raise ValueError(
+                f"train_ratio must be between 0 and 1, got {self.train_ratio}"
+            )
+        if not 0 < self.test_ratio < 1:
+            raise ValueError(
+                f"test_ratio must be between 0 and 1, got {self.test_ratio}"
+            )
+        if self.train_ratio + self.test_ratio >= 1:
+            raise ValueError(
+                f"train_ratio + test_ratio must leave room for valid, got "
+                f"{self.train_ratio} + {self.test_ratio}"
+            )
+
+
+@dataclass(frozen=True)
 class DataConfig:
-    """Dataset location and glyph rendering settings.
+    """Dataset location, glyph rendering and split settings.
 
     Attributes:
         root: Directory holding the glyph images, part images and Parquet indexes.
         glyph: Glyph rendering parameters.
+        split: Font-family-level train/valid/test split.
     """
 
     root: str = "data"
     glyph: GlyphConfig = field(default_factory=GlyphConfig)
+    split: SplitConfig = field(default_factory=SplitConfig)
 
 
 @dataclass(frozen=True)

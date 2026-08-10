@@ -10,3 +10,11 @@ root: data
 glyph:
   render_size: 128
   characters: ABCDEFGHIJKLMNOPQRSTUVWXYZ
+
+# Fonts are split by font family so that no family appears in two splits.
+# train and test take floor(n_families * ratio); valid takes the remainder. For the
+# paper's 1,804 families that yields 1443 / 181 / 180 families, matching Section 4.1.
+split:
+  seed: 42
+  train_ratio: 0.8
+  test_ratio: 0.1
