@@ -110,12 +110,14 @@ class Phi(nn.Module):
             torch.Tensor: [B, N, D]
         """
         B, N, C, W, H = x.shape
-        x = x.view(B * N, C, W, H)  # -> [B*N, C, W, H]
-        x = self.conv(x)             # -> [B*N, C', h, w]
-        x = self.pool(x)             # -> [B*N, C', ada, ada]
-        x = torch.flatten(x, 1)      # -> [B*N, C'*ada^2]
-        x = self.head(x)             # -> [B*N, D]
-        x = x.view(B, N, -1)         # -> [B, N, D]
+        # reshape, not view: callers routinely pass a slice such as parts[:, :n] when
+        # varying the part-set size, and such a tensor is not contiguous.
+        x = x.reshape(B * N, C, W, H)  # -> [B*N, C, W, H]
+        x = self.conv(x)               # -> [B*N, C', h, w]
+        x = self.pool(x)               # -> [B*N, C', ada, ada]
+        x = torch.flatten(x, 1)        # -> [B*N, C'*ada^2]
+        x = self.head(x)               # -> [B*N, D]
+        x = x.view(B, N, -1)           # -> [B, N, D]
         return x
 
     def _init_weight(self) -> None:
