@@ -24,6 +24,7 @@ dependencies = [
     "torchvision>=0.21.0",
     "polars>=1.43.2",
     "tqdm>=4.67.3",
+    "piq>=0.8.0",
 ]
 
 [[tool.uv.index]]
@@ -53,3 +54,8 @@ line-length = 88
 
 [tool.mypy]
 strict = true
+
+# piq ships no type stubs, so its returns arrive as Any and are cast at the call site.
+[[tool.mypy.overrides]]
+module = ["piq.*"]
+ignore_missing_imports = true
