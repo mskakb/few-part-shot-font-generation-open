@@ -63,17 +63,15 @@ class Sampler:
         self.seed = seed
         self.share_across_batch = share_across_batch
 
-    # alpha_t and sigma_t are registered buffers, which nn.Module types as
-    # Tensor | Module; these narrow them once instead of at every use.
     @property
     def _alpha(self) -> torch.Tensor:
         """Per-timestep signal scale of the noise schedule."""
-        return cast(torch.Tensor, self.model.alpha_t)
+        return self.model.alpha_t
 
     @property
     def _sigma(self) -> torch.Tensor:
         """Per-timestep noise scale of the noise schedule."""
-        return cast(torch.Tensor, self.model.sigma_t)
+        return self.model.sigma_t
 
     def _make_generator(self, device: torch.device) -> torch.Generator | None:
         """Create the RNG for one sampling call.

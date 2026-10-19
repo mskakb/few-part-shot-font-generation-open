@@ -44,7 +44,7 @@ def _suppress_nearby(
     for i, kp in enumerate(keypoints):
         x, y = kp.pt
         if all(
-            (x - kx) ** 2 + (y - ky) ** 2 >= min_distance ** 2
+            (x - kx) ** 2 + (y - ky) ** 2 >= min_distance**2
             for kx, ky in (k.pt for k in kept_kps)
         ):
             kept_kps.append(kp)
@@ -79,7 +79,7 @@ def get_keypoints(
         List of SIFTKeypoint (x, y, descriptor) sorted by response strength.
     """
     gray = np.array(image.convert("L"))
-    sift = cv2.SIFT_create(
+    sift = cv2.SIFT.create(
         nOctaveLayers=n_octave_layers,
         contrastThreshold=contrast_threshold,
         edgeThreshold=edge_threshold,
@@ -88,7 +88,9 @@ def get_keypoints(
     keypoints, descriptors = sift.detectAndCompute(gray, None)
     if not keypoints or descriptors is None:
         return []
-    order = sorted(range(len(keypoints)), key=lambda i: keypoints[i].response, reverse=True)
+    order = sorted(
+        range(len(keypoints)), key=lambda i: keypoints[i].response, reverse=True
+    )
     keypoints = [keypoints[i] for i in order]
     descriptors = descriptors[order]
     if min_distance is not None:

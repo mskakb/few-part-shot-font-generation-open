@@ -1,23 +1,39 @@
-# Based on: https://arxiv.org/pdf/2408.07259
+"""Forward (noising) process and training loss of the diffusion model.
 
-from dataclasses import dataclass
+Based on: https://arxiv.org/pdf/2408.07259
+"""
+
 import math
-from einops import rearrange
+from dataclasses import dataclass
+from typing import cast
+
 import torch
 import torch.nn as nn
 
-from .blocks import unsqueeze_to, SelfAttention1d
+from .blocks import unsqueeze_to
 
 
 @dataclass(frozen=True)
 class DiffusionModelConfig:
+    """Settings of the diffusion process.
+
+    Attributes:
+        num_timesteps: Number of noising steps T.
+        target_type: What the network predicts: ``pred_x_0``, ``pred_eps`` or
+            ``pred_v``.
+        noise_schedule_type: ``linear`` or ``cosine``.
+        loss_type: ``l1`` or ``l2``.
+        gamma_type: Reverse-process variance, ``ddim`` (deterministic) or ``ddpm``.
+    """
+
     num_timesteps: int
     target_type: str = "pred_eps"
     noise_schedule_type: str = "cosine"
     loss_type: str = "l2"
     gamma_type: str = "ddim"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        """Reject unknown option values."""
         assert self.num_timesteps > 0
         assert self.target_type in ("pred_x_0", "pred_eps", "pred_v")
         assert self.noise_schedule_type in ("linear", "cosine")
@@ -26,12 +42,24 @@ class DiffusionModelConfig:
 
 
 class DiffusionModel(nn.Module):
+    """Wraps a denoiser with a noise schedule and computes the training loss."""
+
+    alpha_t: torch.Tensor
+    sigma_t: torch.Tensor
+
     def __init__(
         self,
         input_shape: tuple[int, ...],
         nn_module: nn.Module,
         config: DiffusionModelConfig,
-    ):
+    ) -> None:
+        """
+        Args:
+            input_shape: Shape of one sample, ``(c,)``, ``(c, h, w)`` or
+                ``(c, t, h, w)``.
+            nn_module: Denoiser called as ``nn_module(x_t, t, label)``.
+            config: Diffusion process settings.
+        """
         super().__init__()
         self.input_shape = input_shape
         self.nn_module = nn_module
@@ -68,10 +96,14 @@ class DiffusionModel(nn.Module):
         self.register_buffer("sigma_t", sigma_t)
 
     def loss(self, x: torch.Tensor, label: list[torch.Tensor]) -> torch.Tensor:
-        """
-        Returns
-        -------
-        loss: (bsz, *input_shape)
+        """Per-element loss at a uniformly drawn timestep.
+
+        Args:
+            x: (B, *input_shape) clean samples.
+            label: Conditioning passed through to the denoiser.
+
+        Returns:
+            (B, *input_shape) unreduced loss.
         """
         bsz, *_ = x.shape
         t_sample = torch.randint(
@@ -79,7 +111,7 @@ class DiffusionModel(nn.Module):
         )
         eps = torch.randn_like(x)
         x_t = self.alpha_t[t_sample] * x + self.sigma_t[t_sample] * eps
-        pred_target = self.nn_module(x_t, t_sample, label)
+        pred_target = cast(torch.Tensor, self.nn_module(x_t, t_sample, label))
 
         if self.target_type == "pred_x_0":
             gt_target = x
@@ -90,6 +122,7 @@ class DiffusionModel(nn.Module):
         else:
             raise AssertionError(f"Invalid {self.target_type=}.")
 
+        loss: torch.Tensor
         if self.loss_type == "l2":
             loss = 0.5 * (gt_target - pred_target) ** 2
         elif self.loss_type == "l1":

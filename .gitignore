@@ -14,6 +14,10 @@ build/
 
 # データファイル（大きいファイル）
 /data/
+
+# 学習・評価の出力
+/runs/
+/wandb/
 *.csv
 *.parquet
 
@@ -23,3 +27,5 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+# 論文PDF（README から arXiv を参照する）
+/pfs_paper.pdf
