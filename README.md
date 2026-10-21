@@ -70,7 +70,7 @@ This writes, under `data/`:
 |---|---|
 | `fonts.parquet` | one row per font, with its family and split |
 | `glyphs.parquet` | one row per glyph image |
-| `parts_{size}/` | the extracted part images |
+| `parts_{size}/` | the extracted part images (not made for `parts_128.yaml`, whose parts are the glyphs) |
 | `parts_{size}.parquet` | one row per part: source character, keypoint, SIFT descriptor |
 
 The keypoints and descriptors are stored because SIFT output depends on the OpenCV
@@ -94,7 +94,8 @@ uv run python scripts/train_diffusion.py \
 About 200k iterations at batch size 64, as in the paper. The encoder keeps training
 together with the U-Net. Resume with `--resume runs/diffusion_32/last.pt`.
 
-Repeat ② and ③ with `config/parts_64.yaml` for the 64x64 model.
+Repeat ② and ③ with `config/parts_64.yaml` for the 64x64 model. Each part size is a
+separately trained model.
 
 ### ④ Generate (Fig. 6, Fig. 7)
 
@@ -142,6 +143,36 @@ done
 The parts conditioning each test glyph are drawn once with a fixed seed and cached as
 `data/testset_*.parquet`, so every model is scored on the same inputs. The
 "Ours (K = 13)" row of Table 1 is the `ps32_k13` entry of `summary.json`.
+
+FID needs at least two images per group (font for StyleFID, character for
+ContentFID); smaller groups are skipped. MS-SSIM needs images of at least 41x41 and
+is reported as `null` otherwise.
+
+Local L1 compares 24x24 regions around SIFT keypoints of the target glyph, for every
+part size. The paper does not give the region size; 24 is a 32x32 part at the 128px
+render size scaled to the 96px generation size.
+
+#### "Ours as 1-shot" (Table 1)
+
+The one-shot variant is the same model with whole glyphs as parts.
+`config/parts_128.yaml` registers every glyph image of a font as one of its parts
+instead of extracting any; a target's own glyph is never given as its reference,
+in training or in evaluation.
+
+```bash
+P="--parts-config config/parts_128.yaml"
+uv run python scripts/build_parts.py $P
+uv run python scripts/train_encoder.py $P --save-dir runs/encoder_128
+uv run python scripts/train_diffusion.py $P \
+    --encoder-checkpoint runs/encoder_128/best.pt --save-dir runs/diffusion_128
+uv run python scripts/evaluate.py $P --checkpoint runs/diffusion_128/best.pt \
+    --num-parts 1 \
+    --style-classifier runs/cls_style/best.pt \
+    --content-classifier runs/cls_content/best.pt \
+    --out-dir runs/eval_1shot
+```
+
+Use a separate `--out-dir`, or Fig. 8 gains a third line for this variant.
 
 FID needs at least two images per group (font for StyleFID, character for
 ContentFID); smaller groups are skipped. MS-SSIM needs images of at least 41x41 and

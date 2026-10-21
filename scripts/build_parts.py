@@ -63,10 +63,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
 
-    print(
-        f"building parts_{parts_config.part_size} "
-        f"(k={parts_config.k}) under {data_config.root}"
-    )
+    mode = "whole glyphs" if parts_config.whole_glyph else f"k={parts_config.k}"
+    print(f"building parts_{parts_config.part_size} ({mode}) under {data_config.root}")
     try:
         summary = build_dataset(
             data_config,
@@ -75,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
             workers=args.workers,
             show_progress=True,
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

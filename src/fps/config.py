@@ -556,6 +556,12 @@ class PartsConfig:
         min_std: Parts whose normalised pixel standard deviation falls at or below
             this value are discarded as blank background.
         kmedoids: K-medoids clustering parameters.
+        whole_glyph: Use every glyph image whole as a part instead of extracting
+            parts. This is the paper's "Ours as 1-shot" setting (Table 1).
+            ``part_size`` must then equal the render size; ``k``, ``sift``,
+            ``min_distance``, ``min_std`` and ``kmedoids`` are unused. A target's
+            own glyph is never offered as its part, in training or evaluation,
+            since it would hand the model the answer.
     """
 
     k: int = 26
@@ -564,6 +570,7 @@ class PartsConfig:
     min_distance: float | None = None
     min_std: float = 0.0
     kmedoids: KMedoidsConfig = field(default_factory=KMedoidsConfig)
+    whole_glyph: bool = False
 
     def __post_init__(self) -> None:
         if self.k <= 0:

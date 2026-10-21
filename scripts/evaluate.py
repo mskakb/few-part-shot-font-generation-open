@@ -50,6 +50,11 @@ from fps.utils import set_seed
 
 METRICS = ("l1", "local_l1", "ssim", "ms_ssim")
 
+# Side of the regions local L1 compares. The paper does not state it. 24 is a 32x32
+# part at the 128px render size scaled to the 96px generation size, and it is kept
+# the same for every part size so that all rows of Table 1 share one metric.
+LOCAL_PATCH_SIZE = 24
+
 
 def json_safe(value: object) -> object:
     """Replace NaN with null so the output is valid JSON.
@@ -188,13 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--local-patch-size",
         type=int,
-        default=None,
-        help="region size for local L1 (default: the configured part size)",
-    )
-    parser.add_argument(
-        "--exclude-source-char",
-        action="store_true",
-        help="for the one-shot ablation, where a part is a whole glyph",
+        default=LOCAL_PATCH_SIZE,
+        help=f"region size for local L1 (default: {LOCAL_PATCH_SIZE})",
     )
     parser.add_argument(
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
@@ -235,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(data_cfg.root)
     characters = data_cfg.glyph.characters
     num_steps = args.num_steps or diff_cfg.sample.num_steps
-    local_patch_size = args.local_patch_size or parts_cfg.part_size
+    local_patch_size = args.local_patch_size
     device = torch.device(args.device)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -293,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
                 split=args.split,
                 seed=args.seed,
                 image_size=diff_cfg.image_size,
-                exclude_source_char=args.exclude_source_char,
+                exclude_source_char=parts_cfg.whole_glyph,
             )
         except (FileNotFoundError, ValueError) as exc:
             print(f"dataset error: {exc}", file=sys.stderr)

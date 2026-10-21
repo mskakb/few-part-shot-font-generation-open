@@ -152,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
                 num_parts=train_cfg.num_parts.max,
                 part_size=parts_cfg.part_size,
                 image_size=diff_cfg.image_size,
+                exclude_source_char=parts_cfg.whole_glyph,
             )
             loaders[split] = DataLoader(
                 dataset,

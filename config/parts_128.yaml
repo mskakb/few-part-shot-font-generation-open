@@ -1,0 +1,11 @@
+# Whole glyphs as parts: the paper's "Ours as 1-shot" (Table 1).
+#
+# No parts are extracted. Every 128x128 glyph image of a font is registered as one of
+# its parts, so a set of K parts is K whole reference characters of that font. A
+# target's own glyph is never used as its reference, in training or in evaluation.
+#
+# part_size must equal glyph.render_size in config/data.yaml. The extraction
+# settings of parts_32 / parts_64 (k, sift, kmedoids, ...) do not apply here.
+
+whole_glyph: true
+part_size: 128

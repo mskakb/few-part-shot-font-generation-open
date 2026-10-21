@@ -386,6 +386,9 @@ def _run_job(
         Tuple of the font id, the part rows, and an error message if the font was
         skipped.
     """
+    if config.whole_glyph:
+        return job.font_id, _whole_glyph_rows(job, config, root), None
+
     try:
         candidates = collect_candidates(job.glyphs, config)
         selected, cluster_ids = select_parts(candidates, config)
@@ -411,6 +414,39 @@ def _run_job(
             }
         )
     return job.font_id, rows, None
+
+
+def _whole_glyph_rows(
+    job: FontJob, config: PartsConfig, root: Path
+) -> list[dict[str, object]]:
+    """Register each of a font's glyphs, unchanged, as one of its parts.
+
+    The rows point at the glyph images themselves, so nothing is copied. There is no
+    keypoint: the centre is recorded as the position, and the descriptor is zero.
+
+    Args:
+        job: Font to process.
+        config: Part settings; only ``part_size`` is read.
+        root: Dataset root that stored paths are made relative to.
+
+    Returns:
+        One part row per glyph.
+    """
+    centre = config.part_size // 2
+    return [
+        {
+            "font_id": job.font_id,
+            "part_idx": part_idx,
+            "src_char": char,
+            "src_char_idx": char_idx,
+            "x": centre,
+            "y": centre,
+            "descriptor": [0] * 128,
+            "cluster_id": -1,
+            "path": str(path.relative_to(root)),
+        }
+        for part_idx, (char, char_idx, path) in enumerate(job.glyphs)
+    ]
 
 
 def _iter_jobs(
@@ -485,10 +521,20 @@ def build_dataset(
 
     Returns:
         Counts of fonts, glyphs, parts and skipped fonts.
+
+    Raises:
+        ValueError: If whole-glyph parts are asked for at a size other than the
+            render size.
     """
     root = Path(data_config.root)
     glyph_dir = glyph_dir if glyph_dir is not None else root / "glyphs"
     characters = data_config.glyph.characters
+    render_size = data_config.glyph.render_size
+    if parts_config.whole_glyph and parts_config.part_size != render_size:
+        raise ValueError(
+            f"whole_glyph parts are the glyph images, so part_size must equal "
+            f"render_size ({render_size}), got {parts_config.part_size}"
+        )
 
     glyphs = discover_glyphs(glyph_dir, root, characters)
     split_of = assign_splits(
@@ -510,7 +556,8 @@ def build_dataset(
     build_glyph_table(glyphs, font_ids, characters).write_parquet(root / GLYPHS_PARQUET)
 
     out_dir = root / parts_dirname(parts_config.part_size)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if not parts_config.whole_glyph:
+        out_dir.mkdir(parents=True, exist_ok=True)
 
     jobs = list(_iter_jobs(glyphs, font_ids, characters, root))
 
