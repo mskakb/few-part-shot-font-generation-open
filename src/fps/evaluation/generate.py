@@ -201,7 +201,7 @@ def load_font_parts(
     }
 
     parts = pl.read_parquet(root / parts_parquet_name(part_size)).filter(
-        pl.col("font_id").is_in(fonts["font_id"])
+        pl.col("font_id").is_in(fonts["font_id"].implode())
     )
     grouped: dict[int, list[tuple[int, str]]] = {}
     for font_id, part_idx, path in parts.select(

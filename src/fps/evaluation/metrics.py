@@ -18,10 +18,28 @@ from typing import cast
 
 import numpy as np
 import piq
+import polars as pl
 import torch
 import torch.nn.functional as F
 
 from fps.data.patch import get_keypoints
+
+
+def mean_of(column: str) -> pl.Expr:
+    """Mean of a per-image metric column, leaving undefined values out.
+
+    A metric is NaN where it is undefined for an image, such as local L1 on a target
+    with no keypoints. polars' plain mean would turn the whole aggregate into NaN, and
+    counting those images as zero would score them as perfect.
+
+    Args:
+        column: Metric column.
+
+    Returns:
+        An aggregation expression named after the column.
+    """
+    return pl.col(column).fill_nan(None).mean().alias(column)
+
 
 # Glyphs sit on a white background, so a crop running past the border is padded white.
 _BACKGROUND = 1.0

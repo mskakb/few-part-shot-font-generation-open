@@ -262,6 +262,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "einops" },
+    { name = "fonttools" },
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "opencv-python" },
@@ -289,6 +290,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "einops", specifier = ">=0.8.2" },
+    { name = "fonttools", specifier = ">=4.60" },
     { name = "matplotlib", specifier = ">=3.11.1" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "opencv-python", specifier = ">=4.13.0.92" },

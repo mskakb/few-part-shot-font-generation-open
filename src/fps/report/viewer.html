@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPS Run Viewer</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
+  --accent: #2f6fdf; --accent-soft: #e6eefc; --good: #1f8a4c; --bad: #c2412d;
+  --s1: #2f6fdf; --s2: #e07b28; --s3: #2a9d8f; --s4: #9b5de5;
+  --glyph-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --ink: #ecece6; --muted: #9a9a92; --line: #33332f;
+    --accent: #6f9ff0; --accent-soft: #23314a; --good: #4cc27f; --bad: #f07a63;
+    --s1: #6f9ff0; --s2: #f0a15e; --s3: #5cc8b9; --s4: #b98cf0;
+    --glyph-bg: #ffffff;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --ink: #ecece6; --muted: #9a9a92; --line: #33332f;
+  --accent: #6f9ff0; --accent-soft: #23314a; --good: #4cc27f; --bad: #f07a63;
+  --s1: #6f9ff0; --s2: #f0a15e; --s3: #5cc8b9; --s4: #b98cf0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar { max-width: 1280px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.bar h1 { font-size: 16px; margin: 0; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.badge.done { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+nav { display: flex; gap: 4px; flex-wrap: wrap; }
+nav button { border: 0; background: transparent; color: var(--muted); padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; }
+nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.spacer { flex: 1; }
+main { max-width: 1280px; margin: 0 auto; padding: 16px; }
+section { display: none; }
+section.on { display: block; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.card h2 { font-size: 15px; margin: 0 0 10px; }
+.card h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+td.num, th.num { text-align: right; }
+.scroll { overflow-x: auto; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.kpis { display: flex; gap: 10px; flex-wrap: wrap; }
+.kpi { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 130px; }
+.kpi .v { font-size: 20px; font-weight: 650; }
+.kpi .l { font-size: 12px; color: var(--muted); }
+.progress { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+select, input[type=text], input[type=range] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+button.btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+img.sheet { max-width: 100%; background: var(--glyph-bg); border: 1px solid var(--line); border-radius: 6px; image-rendering: auto; }
+.glyph { background: var(--glyph-bg); border: 1px solid var(--line); border-radius: 4px; display: block; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.sample { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; cursor: pointer; }
+.sample:hover { border-color: var(--accent); }
+.pair { display: flex; gap: 6px; }
+.pair figure { margin: 0; text-align: center; }
+.pair figcaption { font-size: 11px; color: var(--muted); }
+.parts { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 6px; }
+.parts img { width: 26px; height: 26px; }
+.meta { font-size: 12px; margin-top: 4px; }
+.legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 4px; }
+svg text { fill: var(--muted); font-size: 11px; }
+.heat td { text-align: center; padding: 3px 4px; font-size: 12px; }
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: min(900px, 94vw); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+.alphabet { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; }
+.alphabet img { width: 100%; }
+.partgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.partgrid figure { margin: 0; text-align: center; font-size: 11px; color: var(--muted); }
+.partgrid img { width: 64px; height: 64px; }
+.empty { color: var(--muted); padding: 20px 0; }
+@media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } .alphabet { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1 id="title">Run</h1><span id="status" class="badge"></span>
+  <nav id="nav"></nav><span class="spacer"></span>
+  <button class="btn" id="theme" title="テーマ切替">◐</button>
+</div></header>
+<main>
+  <section id="overview"></section>
+  <section id="training"></section>
+  <section id="snapshots"></section>
+  <section id="samples"></section>
+  <section id="evaluation"></section>
+  <section id="explorer"></section>
+  <section id="parts"></section>
+</main>
+<dialog id="dlg"><div id="dlgBody"></div><p style="text-align:right;margin:8px 0 0"><button class="btn" onclick="dlg.close()">閉じる</button></p></dialog>
+<script id="data" type="application/json">/*__DATA__*/</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const E = D.evaluation || {};
+const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+const METRIC = { l1: "L1 ↓", local_l1: "Local L1 ↓", ssim: "SSIM ↑", ms_ssim: "MS-SSIM ↑", style_fid: "StyleFID ↓", content_fid: "ContentFID ↓", content_acc: "Content acc ↑" };
+const SHEET_NOTE = "シートの見方: 1行目はそのフォントから抽出した全パーツ、2行目は正解の文字、3行目以降は左端に条件として与えたパーツ、その右に生成した A–Z。";
+const LOWER_BETTER = new Set(["l1", "local_l1", "style_fid", "content_fid"]);
+const TABS = [["overview", "概要"], ["training", "学習"], ["snapshots", "途中経過"], ["samples", "生成例"], ["evaluation", "評価"], ["explorer", "サンプル探索"], ["parts", "パーツ"]];
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (v, d = 3) => v == null ? "—" : (Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(d));
+const fmtTime = t => t == null ? "—" : new Date(t * 1000).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDur = s => { if (s == null) return "—"; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
+const img = (src, w, cls = "glyph", alt = "") => src ? `<img class="${cls}" decoding="async" src="${esc(src)}" width="${w}" height="${w}" alt="${esc(alt)}">` : `<div class="${cls}" style="width:${w}px;height:${w}px"></div>`;
+
+// ---------- tabs ----------
+function show(id) {
+  for (const [t] of TABS) { $("#" + t).classList.toggle("on", t === id); $(`nav [data-t=${t}]`).classList.toggle("on", t === id); }
+  try { localStorage.setItem("fps-tab", id); } catch (e) {}
+  location.hash = id;
+}
+$("#nav").innerHTML = TABS.map(([t, l]) => `<button data-t="${t}">${l}</button>`).join("");
+$("#nav").addEventListener("click", e => { if (e.target.dataset.t) show(e.target.dataset.t); });
+$("#theme").onclick = () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+};
+
+// ---------- line chart (inline SVG) ----------
+function lineChart(series, { height = 240, logY = false, xLabel = "", yLabel = "", xTicks = null } = {}) {
+  const pts = series.flatMap(s => s.data);
+  if (!pts.length) return `<div class="empty">まだデータがありません</div>`;
+  const W = 640, H = height, L = 52, R = 12, T = 10, B = 30;
+  const tf = v => logY ? Math.log10(Math.max(v, 1e-12)) : v;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => tf(p[1]));
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (x0 === x1) x1 = x0 + 1; if (y0 === y1) { y0 -= 0.5; y1 += 0.5; }
+  const pad = (y1 - y0) * 0.05; y0 -= pad; y1 += pad;
+  const sx = x => L + (x - x0) / (x1 - x0) * (W - L - R), sy = y => T + (1 - (tf(y) - y0) / (y1 - y0)) * (H - T - B);
+  const ticks = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
+  let g = "";
+  for (const t of ticks(y0, y1, 4)) { const y = T + (1 - (t - y0) / (y1 - y0)) * (H - T - B); const v = logY ? 10 ** t : t;
+    g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${fmt(v, 3)}</text>`; }
+  for (const t of xTicks || ticks(x0, x1, 5)) { const x = sx(t); g += `<text x="${x}" y="${H - 10}" text-anchor="middle">${t >= 1000 ? (t / 1000).toFixed(0) + "k" : Math.round(t)}</text>`; }
+  const lines = series.map(s => {
+    if (!s.data.length) return "";
+    const d = s.data.map((p, i) => `${i ? "L" : "M"}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join("");
+    const dots = s.dots ? s.data.map(p => `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="2.5" fill="${s.color}"/>`).join("") : "";
+    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.6"/>${dots}`;
+  }).join("");
+  const legend = `<div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}${xLabel ? `<span>x: ${esc(xLabel)}</span>` : ""}${logY ? "<span>y: log</span>" : ""}</div>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W * 1.25}px;display:block" role="img" aria-label="${esc(yLabel)}">${g}${lines}</svg>${legend}`;
+}
+
+// ---------- overview ----------
+function renderOverview() {
+  const st = D.stages || [];
+  const running = st.find(s => s.running);
+  const finished = st.some(s => s.name === "viewer" && !s.running) || (st.length && !running && st.some(s => s.name === "generate"));
+  $("#title").textContent = D.run.name;
+  const badge = $("#status");
+  badge.textContent = running ? `実行中: ${running.name}` : finished ? "完了" : "停止中";
+  badge.classList.toggle("done", !running);
+  const now = Date.now() / 1000;
+  const total = st.length ? (st.at(-1).end ?? now) - st[0].start : null;
+  const stageRows = st.map(s => `<tr><td>${esc(s.name)}</td><td>${fmtTime(s.start)}</td><td>${s.running ? "<span class=badge>実行中</span>" : fmtTime(s.end)}</td><td class="num">${fmtDur((s.end ?? now) - s.start)}</td></tr>`).join("");
+
+  const ds = D.dataset || {};
+  const splits = (ds.splits || []).map(s => `<tr><td>${s.split}</td><td class="num">${s.families}</td><td class="num">${s.fonts}</td></tr>`).join("");
+  const gf = ds.google_fonts;
+  const gfHtml = gf ? `<p class="small">Google Fonts から <b>${gf.considered}</b> フォントを検討し <b>${gf.used}</b> を使用（ライセンス: ${gf.licenses.map(l => `${esc(l.license)} ${l.count}`).join(", ")}）。除外: ${gf.rejections.map(r => `${esc(r.reason)} ${r.count}`).join(", ") || "なし"}</p>` : "";
+  const cats = ds.categories || [];
+  const catHtml = cats.length ? `<h3>カテゴリ別フォント数</h3><table><tr><th>category</th>${["train", "valid", "test"].map(s => `<th class=num>${s}</th>`).join("")}</tr>${cats.map(c => `<tr><td>${esc(c.category)}</td>${["train", "valid", "test"].map(s => `<td class=num>${c[s] ?? 0}</td>`).join("")}</tr>`).join("")}</table>` : "";
+
+  $("#overview").innerHTML = `
+  <div class="card"><h2>実験</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v">${fmtDur(total)}</div><div class="l">経過 / 所要時間</div></div>
+      <div class="kpi"><div class="v">${esc((D.run.commit || "").slice(0, 7) || "—")}</div><div class="l">commit${D.run.local_changes ? " + 未コミット差分" : ""}</div></div>
+      ${progressKpi("Stage 2", D.training.diffusion.progress)}
+    </div>
+    <p class="small muted">${esc(D.run.path)}</p>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>ステージ</h2><div class="scroll"><table><tr><th>stage</th><th>開始</th><th>終了</th><th class=num>時間</th></tr>${stageRows || `<tr><td colspan=4 class=muted>記録なし</td></tr>`}</table></div></div>
+    <div class="card"><h2>データセット</h2>${gfHtml}<table><tr><th>split</th><th class=num>families</th><th class=num>fonts</th></tr>${splits}</table>${catHtml}</div>
+  </div>
+  ${E.summary && E.summary.length ? `<div class="card"><h2>評価サマリ</h2>${summaryTable()}</div>` : ""}`;
+}
+function progressKpi(name, p) {
+  if (!p || !p.step) return "";
+  const pct = p.total ? Math.min(100, 100 * p.step / p.total) : null;
+  return `<div class="kpi" style="min-width:240px"><div class="v">${p.step.toLocaleString()}${p.total ? " / " + p.total.toLocaleString() : ""}</div>
+    <div class="l">${name} iter · ${p.rate ? p.rate.toFixed(2) + " it/s" : ""}${p.eta ? " · 残り " + fmtDur(p.eta) : ""}</div>
+    ${pct != null ? `<div class="progress" style="margin-top:6px"><div style="width:${pct}%"></div></div>` : ""}</div>`;
+}
+function summaryTable() {
+  const cols = ["l1", "local_l1", "ssim", "ms_ssim", "style_fid", "content_fid", "content_acc"].filter(m => E.summary.some(r => r[m] != null));
+  const P = E.paper;
+  const rows = E.summary.map(r => `<tr><td>${r.part_size}</td><td class=num>${r.num_parts}</td><td class=num>${r.n}</td>${cols.map(m => `<td class=num>${fmt(r[m])}</td>`).join("")}</tr>`).join("");
+  const paper = P ? `<tr class="muted"><td>論文 Table 1 (Ours)</td><td class=num>${P.num_parts}</td><td></td>${cols.map(m => `<td class=num>${fmt(P[m])}</td>`).join("")}</tr>` : "";
+  return `<div class="scroll"><table><tr><th>part size</th><th class=num>K</th><th class=num>n</th>${cols.map(m => `<th class=num>${METRIC[m]}</th>`).join("")}</tr>${rows}${paper}</table></div>
+  <p class="small muted">論文の値は全テストフォント・200k iter で学習したモデルのもの。本実験は学習量と評価フォント数が少ないので参考値として比較してください。</p>`;
+}
+
+// ---------- training ----------
+function renderTraining() {
+  const T = D.training;
+  const enc = T.encoder, dm = T.diffusion;
+  const cls = Object.entries(T.classifiers || {});
+  $("#training").innerHTML = `
+  <div class="card"><h2>Stage 2: 拡散モデル</h2>${progressKpi("Stage 2", dm.progress) ? `<div class="kpis" style="margin-bottom:10px">${progressKpi("Stage 2", dm.progress)}</div>` : ""}
+    ${lineChart([{ name: "train loss（区間平均）", color: "var(--s1)", data: dm.train }, { name: "valid loss", color: "var(--s2)", data: dm.valid, dots: true }], { logY: true, xLabel: "iteration" })}
+  </div>
+  <div class="card"><h2>Stage 1: スタイルエンコーダ（InfoNCE）</h2>
+    ${lineChart([{ name: "train loss", color: "var(--s1)", data: enc.train }, { name: "valid loss", color: "var(--s2)", data: enc.valid }], { xLabel: "epoch" })}
+    <p class="small muted">負例 63 個のとき、ランダムな埋め込みの損失は ln 64 ≈ 4.16。早期終了は valid loss が 500 エポック改善しなかったとき。</p>
+  </div>
+  <div class="card"><h2>FID 用分類器</h2>${cls.length ? `<table><tr><th>mode</th><th class=num>classes</th><th class=num>epochs</th><th class=num>train acc</th></tr>${cls.map(([m, s]) => `<tr><td>${m}</td><td class=num>${s.num_classes}</td><td class=num>${s.epochs}</td><td class=num>${fmt(s.best_train_accuracy)}</td></tr>`).join("")}</table>
+    <p class="small muted">style 分類器のクラスは学習フォントで、テストフォントとは重ならない。評価時は特徴抽出器としてのみ使う。</p>` : `<div class="empty">まだ学習されていません</div>`}</div>`;
+}
+
+// ---------- snapshots ----------
+function renderSnapshots() {
+  const S = D.snapshots || [];
+  if (!S.length) { $("#snapshots").innerHTML = `<div class="card"><h2>途中経過</h2><div class="empty">Stage 2 中に約1時間ごとに、固定フォントを 50 ステップで生成した結果がここに並びます。</div></div>`; return; }
+  const fonts = S.at(-1).fonts.map(f => f.font);
+  $("#snapshots").innerHTML = `<div class="card"><h2>途中経過（学習中のチェックポイントからの生成, 50 steps）</h2>
+    <div class="controls"><label>iteration <input type="range" id="snapIt" min="0" max="${S.length - 1}" value="${S.length - 1}"></label><b id="snapLabel"></b>
+    <label>font <select id="snapFont">${fonts.map(f => `<option>${esc(f)}</option>`).join("")}</select></label></div>
+    <div id="snapBody"></div><p class="small muted">${SHEET_NOTE}</p></div>`;
+  const draw = () => {
+    const s = S[+$("#snapIt").value], f = s.fonts.find(x => x.font === $("#snapFont").value) || s.fonts[0];
+    $("#snapLabel").textContent = s.iteration.toLocaleString();
+    $("#snapBody").innerHTML = `<img class="sheet" src="${esc(f.sheet)}" alt="">`;
+  };
+  $("#snapIt").oninput = draw; $("#snapFont").onchange = draw; draw();
+}
+
+// ---------- samples ----------
+function renderSamples() {
+  const G = D.generated || [];
+  $("#samples").innerHTML = `<div class="card"><h2>生成例（最終モデル）</h2><p class="small muted">${SHEET_NOTE} k13_s1 は K=13 の 2 つ目のパーツ集合。</p>${G.length ? G.map(f => `<h3>${esc(f.font)} <span class="small muted">${f.num_steps} steps · 生成行: ${f.rows.map(r => r.tag).join(" / ")}</span></h3><img class="sheet" src="${esc(f.sheet)}" alt="">`).join("") : `<div class="empty">学習完了後に作られます</div>`}</div>`;
+}
+
+// ---------- evaluation ----------
+function renderEvaluation() {
+  if (!E.rows) { $("#evaluation").innerHTML = `<div class="card"><h2>評価</h2><div class="empty">評価はまだ実行されていません</div></div>`; return; }
+  const sizes = [...new Set(E.summary.map(r => r.part_size))];
+  const colors = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+  const kChart = m => lineChart(sizes.map((s, i) => ({ name: `part ${s}`, color: colors[i % 4], dots: true, data: E.summary.filter(r => r.part_size === s && r[m] != null).map(r => [r.num_parts, r[m]]) })), { height: 200, xLabel: "K", xTicks: [...new Set(E.summary.map(r => r.num_parts))] });
+  const metrics = ["l1", "local_l1", "ssim", "ms_ssim"];
+  const ks = [...new Set(E.by_char.map(r => `${r.part_size}/${r.num_parts}`))];
+  const heat = m => {
+    const vals = E.by_char.map(r => r[m]).filter(v => v != null), lo = Math.min(...vals), hi = Math.max(...vals);
+    const col = v => { if (v == null) return ""; let t = (v - lo) / ((hi - lo) || 1); if (!LOWER_BETTER.has(m)) t = 1 - t; return `background: color-mix(in srgb, var(--bad) ${Math.round(t * 70)}%, color-mix(in srgb, var(--good) ${Math.round((1 - t) * 40)}%, transparent))`; };
+    return `<div class="scroll"><table class="heat"><tr><th>ps/K</th>${CHARS.map(c => `<th>${c}</th>`).join("")}</tr>${ks.map(k => `<tr><th>${k}</th>${CHARS.map(c => { const r = E.by_char.find(x => `${x.part_size}/${x.num_parts}` === k && x.char === c); return `<td style="${col(r?.[m])}">${r ? fmt(r[m], 2).replace(/^0/, "") : ""}</td>`; }).join("")}</tr>`).join("")}</table></div>`;
+  };
+  const cat = `<div class="scroll"><table><tr><th>ps/K</th><th>category</th><th class=num>n</th>${metrics.map(m => `<th class=num>${METRIC[m]}</th>`).join("")}</tr>${E.by_category.map(r => `<tr><td>${r.part_size}/${r.num_parts}</td><td>${esc(r.category)}</td><td class=num>${r.n}</td>${metrics.map(m => `<td class=num>${fmt(r[m])}</td>`).join("")}</tr>`).join("")}</table></div>`;
+  $("#evaluation").innerHTML = `
+  <div class="card"><h2>評価サマリ</h2>${summaryTable()}</div>
+  <div class="card"><h2>K に対する指標（Fig. 8 相当）</h2><div class="grid2">${metrics.map(m => `<div><h3>${METRIC[m]}</h3>${kChart(m)}</div>`).join("")}</div></div>
+  <div class="card"><h2>文字クラス別（Fig. 9 相当の平均値）</h2><div class="controls"><select id="heatM">${metrics.map(m => `<option value="${m}">${METRIC[m]}</option>`).join("")}</select><span class="small muted">緑ほど良い・赤ほど悪い</span></div><div id="heatBody"></div></div>
+  <div class="card"><h2>カテゴリ別</h2>${cat}</div>
+  <div class="card"><h2>evaluate.py の図</h2>${E.figures.map(f => `<p><img class="sheet" src="${esc(f)}" alt=""></p>`).join("")}</div>`;
+  const dh = () => $("#heatBody").innerHTML = heat($("#heatM").value);
+  $("#heatM").onchange = dh; dh();
+}
+
+// ---------- explorer ----------
+const F = E.row_fields || [];
+const col = name => F.indexOf(name);
+function partList(row) {
+  const table = (E.parts || {})[String(row[col("part_size")])] || {};
+  const parts = table[String(row[col("font_id")])] || [];
+  const byIdx = new Map(parts.map(p => [p.idx, p]));
+  return (row[col("part_idx")] || []).map(i => byIdx.get(i)).filter(Boolean);
+}
+const glyphSrc = (fontId, ch) => { const f = E.fonts[String(fontId)]; return f ? `${f.glyph_prefix}${ch}.png` : null; };
+const fontName = id => { const f = E.fonts[String(id)]; return f ? `${f.family} ${f.variant}` : id; };
+function renderExplorer() {
+  if (!E.rows) { $("#explorer").innerHTML = `<div class="card"><h2>サンプル探索</h2><div class="empty">評価後に使えます</div></div>`; return; }
+  const cells = [...new Set(E.rows.map(r => `${r[col("part_size")]}/${r[col("num_parts")]}`))];
+  const cats = [...new Set(Object.values(E.fonts).map(f => f.category))].sort();
+  $("#explorer").innerHTML = `<div class="card"><h2>サンプル探索</h2>
+    <div class="controls">
+      <label>ps/K <select id="xCell">${cells.map(c => `<option>${c}</option>`).join("")}</select></label>
+      <label>文字 <select id="xChar"><option value="">すべて</option>${CHARS.map(c => `<option>${c}</option>`).join("")}</select></label>
+      <label>カテゴリ <select id="xCat"><option value="">すべて</option>${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
+      <label>並び <select id="xSort"><option value="l1:asc">L1 良い順</option><option value="l1:desc">L1 悪い順</option><option value="ssim:desc">SSIM 良い順</option><option value="ssim:asc">SSIM 悪い順</option><option value="local_l1:desc">Local L1 悪い順</option><option value="font:asc">フォント順</option></select></label>
+      <input type="text" id="xQ" placeholder="ファミリー名で絞り込み">
+      <span id="xCount" class="small muted"></span>
+    </div>
+    <div class="cards" id="xCards"></div>
+    <div class="controls" style="margin-top:10px"><button class="btn" id="xPrev">←</button><span id="xPage" class="small"></span><button class="btn" id="xNext">→</button></div></div>`;
+  let page = 0; const per = 48;
+  const filtered = () => {
+    const [ps, k] = $("#xCell").value.split("/").map(Number), ch = $("#xChar").value, cat = $("#xCat").value, q = $("#xQ").value.toLowerCase();
+    let rows = E.rows.filter(r => r[col("part_size")] === ps && r[col("num_parts")] === k && (!ch || r[col("char")] === ch));
+    if (cat || q) rows = rows.filter(r => { const f = E.fonts[String(r[col("font_id")])]; return (!cat || f.category === cat) && (!q || f.family.toLowerCase().includes(q)); });
+    const [key, dir] = $("#xSort").value.split(":"), s = dir === "asc" ? 1 : -1;
+    rows.sort(key === "font" ? (a, b) => a[0] - b[0] || a[1].localeCompare(b[1]) : (a, b) => s * ((a[col(key)] ?? 1e9) - (b[col(key)] ?? 1e9)));
+    return rows;
+  };
+  const draw = () => {
+    const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / per)); page = Math.min(page, pages - 1);
+    $("#xCount").textContent = `${rows.length.toLocaleString()} 件`;
+    $("#xPage").textContent = `${page + 1} / ${pages}`;
+    $("#xCards").innerHTML = rows.slice(page * per, (page + 1) * per).map((r, i) => {
+      const parts = partList(r);
+      return `<div class="sample" data-i="${page * per + i}">
+        <div class="pair"><figure>${img(glyphSrc(r[0], r[1]), 96)}<figcaption>正解</figcaption></figure><figure>${img(r[col("image")], 96)}<figcaption>生成</figcaption></figure></div>
+        <div class="parts">${parts.slice(0, 26).map(p => `<img class="glyph" src="${esc(p.path)}" title="${esc(p.char)}">`).join("")}</div>
+        <div class="meta"><b>${esc(fontName(r[0]))}</b> · ${r[1]}<br><span class="muted">L1 ${fmt(r[col("l1")])} · local ${fmt(r[col("local_l1")])} · SSIM ${fmt(r[col("ssim")])}</span></div></div>`;
+    }).join("") || `<div class="empty">該当なし</div>`;
+    $("#xCards").onclick = e => { const el = e.target.closest(".sample"); if (el) openSample(rows[+el.dataset.i]); };
+  };
+  for (const id of ["#xCell", "#xChar", "#xCat", "#xSort"]) $(id).onchange = () => { page = 0; draw(); };
+  $("#xQ").oninput = () => { page = 0; draw(); };
+  $("#xPrev").onclick = () => { page = Math.max(0, page - 1); draw(); };
+  $("#xNext").onclick = () => { page += 1; draw(); };
+  draw();
+}
+function openSample(r) {
+  const parts = partList(r), f = E.fonts[String(r[0])];
+  const same = E.rows.filter(x => x[0] === r[0] && x[col("num_parts")] === r[col("num_parts")] && x[col("part_size")] === r[col("part_size")]);
+  $("#dlgBody").innerHTML = `<h2 style="margin-top:0">${esc(f.family)} ${esc(f.variant)} <span class="muted small">${esc(f.category)} · ${r[1]} · part ${r[2]} · K=${r[3]}</span></h2>
+    <div class="pair"><figure>${img(glyphSrc(r[0], r[1]), 192)}<figcaption>正解</figcaption></figure><figure>${img(r[col("image")], 192)}<figcaption>生成</figcaption></figure></div>
+    <p class="small">L1 ${fmt(r[col("l1")])} · Local L1 ${fmt(r[col("local_l1")])} · SSIM ${fmt(r[col("ssim")])} · MS-SSIM ${fmt(r[col("ms_ssim")])}</p>
+    <h3>条件にしたパーツ（${parts.length}）</h3><div class="partgrid">${parts.map(p => `<figure>${img(p.path, 64)}<div>${esc(p.char)} (${p.x},${p.y})</div></figure>`).join("")}</div>
+    <h3>同じフォント・同じ K の全文字（上: 正解 / 下: 生成）</h3>
+    <div class="alphabet">${CHARS.map(c => img(glyphSrc(r[0], c), 64)).join("")}</div>
+    <div class="alphabet" style="margin-top:4px">${CHARS.map(c => { const x = same.find(y => y[1] === c); return img(x ? x[col("image")] : null, 64); }).join("")}</div>
+    <p class="small muted">定量評価では文字ごとに別のパーツ集合を引くため、下段の各文字は異なるパーツから生成されています。</p>`;
+  $("#dlg").showModal();
+}
+
+// ---------- parts (Fig. 5) ----------
+function renderParts() {
+  if (!E.fonts) { $("#parts").innerHTML = `<div class="card"><h2>パーツ</h2><div class="empty">評価後に使えます</div></div>`; return; }
+  const ids = Object.keys(E.fonts).sort((a, b) => fontName(a).localeCompare(fontName(b)));
+  const sizes = Object.keys(E.parts || {});
+  $("#parts").innerHTML = `<div class="card"><h2>フォントと抽出パーツ（Fig. 5 相当）</h2>
+    <div class="controls"><label>font <select id="pFont">${ids.map(i => `<option value="${i}">${esc(fontName(i))} (${esc(E.fonts[i].category)})</option>`).join("")}</select></label>
+    <label>part size <select id="pSize">${sizes.map(s => `<option>${s}</option>`).join("")}</select></label></div><div id="pBody"></div></div>`;
+  const draw = () => {
+    const id = $("#pFont").value, parts = ((E.parts[$("#pSize").value] || {})[id] || []).slice().sort((a, b) => a.char.localeCompare(b.char));
+    $("#pBody").innerHTML = `<h3>文字画像</h3><div class="alphabet">${CHARS.map(c => img(glyphSrc(id, c), 64)).join("")}</div>
+      <h3>SIFT + K-medoids で選ばれたパーツ（${parts.length}）</h3><div class="partgrid">${parts.map(p => `<figure>${img(p.path, 64)}<div>${esc(p.char)} (${p.x},${p.y})</div></figure>`).join("")}</div>`;
+  };
+  $("#pFont").onchange = draw; $("#pSize").onchange = draw; draw();
+}
+
+renderOverview(); renderTraining(); renderSnapshots(); renderSamples(); renderEvaluation(); renderExplorer(); renderParts();
+let start = location.hash.slice(1);
+try { start = start || localStorage.getItem("fps-tab"); } catch (e) {}
+show(TABS.some(t => t[0] === start) ? start : "overview");
+</script>
+</body>
+</html>

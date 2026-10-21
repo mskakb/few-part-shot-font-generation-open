@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         valid_every=args.valid_every,
         valid_iters=args.valid_iters,
         save_every=args.save_every,
-        logger=make_logger(args.wandb_project, args.save_dir.name),
+        logger=make_logger(args.wandb_project, args.save_dir.name, args.save_dir),
     )
     if args.resume is not None:
         trainer.load(args.resume)

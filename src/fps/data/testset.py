@@ -94,7 +94,7 @@ def build_testset(
         )
 
     fonts = pl.read_parquet(paths["fonts"]).filter(pl.col("split") == split)
-    ids = fonts["font_id"]
+    ids = fonts["font_id"].implode()
     glyphs = pl.read_parquet(paths["glyphs"]).filter(pl.col("font_id").is_in(ids))
     parts = pl.read_parquet(paths["parts"]).filter(pl.col("font_id").is_in(ids))
     if parts.height == 0:

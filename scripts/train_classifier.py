@@ -68,7 +68,7 @@ class GlyphLabelDataset(Dataset[tuple[torch.Tensor, int]]):
 
         fonts = pl.read_parquet(fonts_path).filter(pl.col("split") == split)
         glyphs = pl.read_parquet(glyphs_path).filter(
-            pl.col("font_id").is_in(fonts["font_id"])
+            pl.col("font_id").is_in(fonts["font_id"].implode())
         )
         if glyphs.height == 0:
             raise ValueError(f"split {split!r} holds no glyphs")

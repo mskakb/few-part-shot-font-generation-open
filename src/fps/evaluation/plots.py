@@ -15,6 +15,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import polars as pl  # noqa: E402
 
+from fps.evaluation.metrics import mean_of  # noqa: E402
+
 # Lower is better for the distances, higher for the similarities.
 METRIC_LABELS = {
     "l1": ("L1", "down"),
@@ -40,7 +42,7 @@ def plot_metric_vs_num_parts(
     """
     summary = (
         results.group_by("part_size", "num_parts")
-        .agg([pl.col(m).mean().alias(m) for m in metrics])
+        .agg([mean_of(m) for m in metrics])
         .sort("part_size", "num_parts")
     )
 

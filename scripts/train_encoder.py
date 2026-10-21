@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         max_parts=train_cfg.num_parts.max,
         temperature=train_cfg.temperature,
         early_stop_epochs=train_cfg.early_stop_epochs,
-        logger=make_logger(args.wandb_project, args.save_dir.name),
+        logger=make_logger(args.wandb_project, args.save_dir.name, args.save_dir),
     )
     if args.resume is not None:
         trainer.load(args.resume)

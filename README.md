@@ -9,7 +9,8 @@ reference. This model instead generates all 26 uppercase letters of a font from 
 handful of **partial shapes** (small patches cut out of glyphs).
 
 ```
-glyph PNGs (128x128, from font2dataset)
+google/fonts checkout
+  ⓪ prepare_google_fonts.py   licence filter → 26 uppercase glyphs per font (128x128)
   ① build_parts.py       SIFT keypoints → K-medoids → K parts per font (32x32 or 64x64)
   ② train_encoder.py     Stage 1: DeepSets style encoder, InfoNCE pre-training
   ③ train_diffusion.py   Stage 2: class- and style-conditioned diffusion U-Net
@@ -36,9 +37,33 @@ remotely.
 
 ## Dataset
 
-Glyph images are made with [font2dataset](https://github.com/mskakb/font2dataset),
-which renders Google Fonts TTFs into 128x128 grayscale PNGs (black glyph on white).
-Place them flat in `data/glyphs/`, one file per glyph, named
+The paper uses the 26 uppercase letters of [Google Fonts](https://fonts.google.com),
+1,804 families / 6,796 fonts, each rendered as a 128x128 bitmap.
+`scripts/prepare_google_fonts.py` builds this from a checkout of the
+[google/fonts](https://github.com/google/fonts) repository:
+
+```bash
+git clone --depth 1 https://github.com/google/fonts.git ~/google_fonts
+uv run python scripts/prepare_google_fonts.py --repo ~/google_fonts --workers 16
+```
+
+* **Licences.** Only families whose `METADATA.pb` licence is OFL or Apache 2.0 are
+  used (`--licenses` to change). UFL and CC-BY-SA families are left out.
+* **Fonts.** One font per family, weight and style, as Google Fonts serves them. A
+  variable font is instanced at each standard weight (100–900) inside its `wght`
+  range. Families must declare the `latin` subset.
+* **Checks.** A font is dropped if a letter is missing from its cmap, renders blank,
+  or renders identical to another letter.
+* **Rendering.** Font size 96, padding 8, centred on the ink bounding box, scaled
+  down when too large: the same settings as
+  [font2dataset](https://github.com/mskakb/font2dataset).
+
+In October 2026 this gives 1,845 families / 7,524 fonts (the repository has grown
+since the paper). Every font considered, with its licence, source file and the reason
+it was dropped if it was, is listed in `data/google_fonts.parquet`.
+
+Glyphs from any other source work too: place them flat in `data/glyphs/`, one file
+per glyph, named
 
 ```
 {family}_{variant}_{category}_{char}.png      e.g.  Zen Old Mincho_500_serif_A.png
@@ -47,15 +72,18 @@ Place them flat in `data/glyphs/`, one file per glyph, named
 The name is split from the right, so family names may contain underscores. Only the
 characters listed in `config/data.yaml` (A–Z by default) are used.
 
-The paper uses 1,804 families / 6,796 fonts. Fonts are split by **family**, so no
-typeface appears in two splits; the default ratios give the paper's
-1,443 / 181 / 180 families for train / valid / test.
+Fonts are split by **family**, so no typeface appears in two splits; the default
+ratios give the paper's 1,443 / 181 / 180 families for train / valid / test.
 
 ## Reproducing the paper
 
 All experiment parameters are in `config/` and default to the values in the paper.
 Runtime settings (device, output directory, workers) are command line flags. Every
 script prints its full option list with `--help`.
+
+### ⓪ Glyph images
+
+See [Dataset](#dataset).
 
 ### ① Extract parts
 
@@ -144,10 +172,6 @@ The parts conditioning each test glyph are drawn once with a fixed seed and cach
 `data/testset_*.parquet`, so every model is scored on the same inputs. The
 "Ours (K = 13)" row of Table 1 is the `ps32_k13` entry of `summary.json`.
 
-FID needs at least two images per group (font for StyleFID, character for
-ContentFID); smaller groups are skipped. MS-SSIM needs images of at least 41x41 and
-is reported as `null` otherwise.
-
 Local L1 compares 24x24 regions around SIFT keypoints of the target glyph, for every
 part size. The paper does not give the region size; 24 is a 32x32 part at the 128px
 render size scaled to the 96px generation size.
@@ -183,6 +207,39 @@ is reported as `null` otherwise.
 The baselines of Table 1 (FontDiffuser and FANnet+DM) are not part of this
 repository; their numbers are those reported in the paper.
 
+## Inspecting a run
+
+Training writes its curves to `metrics.jsonl` in the save directory (and to
+Weights & Biases when `--wandb-project` is given). `evaluate.py --save-images` keeps
+every generated glyph, and `--max-fonts N` evaluates a fixed random subset of N test
+fonts when the full test set would take too long.
+
+```bash
+uv run python scripts/analyze.py runs/small_12h        # tables in the terminal + CSVs
+uv run python scripts/build_viewer.py runs/small_12h   # browser viewer
+python -m http.server -d runs/small_12h 8000           # open http://localhost:8000/viewer/
+```
+
+The viewer shows stage timings, dataset composition, training curves, samples from
+intermediate checkpoints, the final contact sheets, the evaluation (Fig. 8 and 9
+equivalents, per category) next to the paper's Table 1, a sample browser that can be
+filtered and sorted by metric, and each font's extracted parts (Fig. 5). It can be
+rebuilt at any time, including while training is still running.
+
+## A small experiment
+
+`experiments/small_12h.sh` runs the whole pipeline, from Google Fonts to the viewer,
+in about 9 hours on one RTX A6000:
+
+```bash
+nohup bash experiments/small_12h.sh > runs/small_12h.out 2>&1 &
+```
+
+It follows the paper except for 150k Stage 2 iterations instead of ~200k, part size
+32 only, and evaluation on a fixed 200 of the test fonts. Each stage leaves a done
+marker, so rerunning the script resumes an interrupted run. The commit and any local
+changes are saved with the run (`code_commit.txt`, `code.diff`).
+
 ## Changing settings
 
 Any config value can be overridden from the command line with
@@ -212,13 +269,15 @@ uv run python scripts/evaluate.py --checkpoint runs/smoke_dm/best.pt \
 
 ```
 config/             experiment parameters (YAML)
-scripts/            command line entry points, steps ①–⑤
+experiments/        end-to-end experiment scripts
+scripts/            command line entry points, steps ①–⑤, analysis and viewer
 src/fps/
   config.py         typed config schemas and loading
   data/             part extraction, Parquet indexes, datasets, frozen test sets
   models/           style encoder and diffusion U-Net / DDIM sampler
   training/         Stage 1 and Stage 2 training loops
   evaluation/       metrics, generation, FID, figures
+  report/           run summaries for analyze.py and the viewer
 ```
 
 ## Citation

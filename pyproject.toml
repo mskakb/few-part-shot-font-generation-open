@@ -24,6 +24,7 @@ dependencies = [
     "piq>=0.8.0",
     "pillow>=12.1.1",
     "matplotlib>=3.11.1",
+    "fonttools>=4.60",
 ]
 
 [[tool.uv.index]]
@@ -53,8 +54,8 @@ line-length = 88
 [tool.mypy]
 strict = true
 
-# Neither piq nor torchvision ships type stubs, so their returns arrive as Any and
-# are cast at the call site.
+# Neither piq, torchvision nor fontTools ships type stubs, so their returns arrive
+# as Any and are cast at the call site.
 [[tool.mypy.overrides]]
-module = ["piq.*", "torchvision.*"]
+module = ["piq.*", "torchvision.*", "fontTools.*"]
 ignore_missing_imports = true

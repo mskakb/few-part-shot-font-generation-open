@@ -15,12 +15,14 @@ letters a model struggles with.
 import argparse
 import json
 import math
+import random
 import sys
 from pathlib import Path
 
 import polars as pl
 import torch
-from torch.utils.data import DataLoader
+from PIL import Image
+from torch.utils.data import DataLoader, Dataset, Subset
 from tqdm import tqdm
 
 from fps.config import (
@@ -39,6 +41,7 @@ from fps.evaluation.fid import classification_accuracy, grouped_fid
 from fps.evaluation.generate import Generator, build_generator
 from fps.evaluation.metrics import (
     MS_SSIM_MIN_SIZE,
+    mean_of,
     detect_keypoints,
     l1,
     local_l1,
@@ -82,10 +85,11 @@ def column_mean(results: pl.DataFrame, column: str) -> float:
         column: Column to average.
 
     Returns:
-        The mean, or NaN for an empty column. polars types an aggregate as any
+        The mean over the images where the metric is defined, or NaN if it is
+        defined for none. polars types an aggregate as any
         scalar it could hold, so it is narrowed here rather than at each call.
     """
-    value = results[column].mean()
+    value = results[column].fill_nan(None).mean()
     return float(value) if isinstance(value, (int, float)) else float("nan")
 
 
@@ -102,9 +106,52 @@ def results_name(part_size: int, num_parts: int) -> str:
     return f"results_ps{part_size}_k{num_parts}.parquet"
 
 
+def images_dirname(part_size: int, num_parts: int) -> str:
+    """Directory the generated images of one grid cell are saved to.
+
+    Args:
+        part_size: Side length of the parts.
+        num_parts: Number of conditioning parts.
+
+    Returns:
+        Directory name relative to the output directory.
+    """
+    return f"images_ps{part_size}_k{num_parts}"
+
+
+def save_image(image: torch.Tensor, path: Path) -> None:
+    """Write one (1, H, W) image in [0, 1] as an 8-bit grayscale PNG.
+
+    Args:
+        image: Image tensor.
+        path: Destination file.
+    """
+    array = (image[0].clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
+    Image.fromarray(array, mode="L").save(path)
+
+
+def subsample_fonts(
+    dataset: TestsetDataset, max_fonts: int, seed: int
+) -> Subset[dict[str, torch.Tensor]]:
+    """Keep the targets of a fixed random subset of the evaluated fonts.
+
+    Args:
+        dataset: Frozen test set.
+        max_fonts: Number of fonts to keep.
+        seed: Seed of the font draw, so every model sees the same fonts.
+
+    Returns:
+        The targets of the chosen fonts, in the test set's order.
+    """
+    font_ids = dataset.testset["font_id"].to_list()
+    fonts = sorted(set(font_ids))
+    keep = set(random.Random(seed).sample(fonts, min(max_fonts, len(fonts))))
+    return Subset(dataset, [i for i, f in enumerate(font_ids) if f in keep])
+
+
 def evaluate_cell(
     generator: Generator,
-    dataset: TestsetDataset,
+    dataset: Dataset[dict[str, torch.Tensor]],
     characters: str,
     batch_size: int,
     num_steps: int,
@@ -112,6 +159,7 @@ def evaluate_cell(
     device: torch.device,
     num_workers: int,
     with_ms_ssim: bool = True,
+    image_dir: Path | None = None,
 ) -> tuple[pl.DataFrame, torch.Tensor, torch.Tensor]:
     """Generate and score every target in one grid cell.
 
@@ -125,6 +173,8 @@ def evaluate_cell(
         device: Device to run on.
         num_workers: DataLoader workers.
         with_ms_ssim: Whether to score MS-SSIM, which needs a minimum image size.
+        image_dir: Directory to save each generated image to as
+            ``{font_id}_{char}.png``, or None not to save them.
 
     Returns:
         Tuple of the per-target rows and the target and generated images. The images
@@ -163,6 +213,12 @@ def evaluate_cell(
         )
         reals.append(target.cpu())
         fakes.append(pred.cpu())
+        if image_dir is not None:
+            for image, font_id, char_idx in zip(
+                pred, batch["font_id"], batch["char_idx"]
+            ):
+                name = f"{int(font_id)}_{characters[int(char_idx)]}.png"
+                save_image(image, image_dir / name)
 
     return pl.DataFrame(rows), torch.cat(reals), torch.cat(fakes)
 
@@ -200,6 +256,17 @@ def main(argv: list[str] | None = None) -> int:
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
     )
     parser.add_argument("--num-workers", type=int, default=2)
+    parser.add_argument(
+        "--max-fonts",
+        type=int,
+        default=None,
+        help="evaluate a fixed random subset of this many fonts (default: all)",
+    )
+    parser.add_argument(
+        "--save-images",
+        action="store_true",
+        help="save every generated image, for the result viewer",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--eta", type=float, default=1.0)
     parser.add_argument(
@@ -299,10 +366,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"dataset error: {exc}", file=sys.stderr)
             return 1
 
-        print(f"K={k}: {len(dataset)} targets")
+        cell: TestsetDataset | Subset[dict[str, torch.Tensor]] = dataset
+        if args.max_fonts is not None:
+            cell = subsample_fonts(dataset, args.max_fonts, args.seed)
+        image_dir = None
+        if args.save_images:
+            image_dir = args.out_dir / images_dirname(parts_cfg.part_size, k)
+            image_dir.mkdir(parents=True, exist_ok=True)
+
+        print(f"K={k}: {len(cell)} targets")
         results, reals, fakes = evaluate_cell(
             generator,
-            dataset,
+            cell,
             characters,
             args.batch_size,
             num_steps,
@@ -310,6 +385,7 @@ def main(argv: list[str] | None = None) -> int:
             device,
             args.num_workers,
             with_ms_ssim,
+            image_dir,
         )
         results = results.with_columns(
             part_size=pl.lit(parts_cfg.part_size, dtype=pl.Int16),
@@ -349,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = (
         combined.group_by("part_size", "num_parts")
-        .agg([pl.len().alias("n")] + [pl.col(m).mean().alias(m) for m in METRICS])
+        .agg([pl.len().alias("n")] + [mean_of(m) for m in METRICS])
         .sort("part_size", "num_parts")
     )
     # Merged with whatever this run measured; cells from earlier runs keep the
