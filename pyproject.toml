@@ -10,6 +10,8 @@ name = "few-part-shot-font-generation-open"
 version = "0.1.0"
 description = "Few-Part-Shot Font Generation: generate a full alphabet from a few partial glyph shapes"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "einops>=0.8.2",

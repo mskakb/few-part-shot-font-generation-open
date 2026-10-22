@@ -29,3 +29,8 @@ build/
 Thumbs.db
 # 論文PDF（README から arXiv を参照する）
 /pfs_paper.pdf
+
+# 手元の作業用（公開しない）
+/sandbox/
+/.memo/
+/.claude/

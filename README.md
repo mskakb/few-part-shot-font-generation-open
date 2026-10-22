@@ -23,7 +23,7 @@ google/fonts checkout
 Requires Python 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <this repository>
+git clone https://github.com/mskakb/few-part-shot-font-generation-open.git
 cd few-part-shot-font-generation-open
 uv sync
 ```
@@ -290,3 +290,9 @@ src/fps/
   year    = {2025}
 }
 ```
+
+## License
+
+The code is released under the [MIT License](LICENSE). Fonts from Google Fonts are not
+included; each keeps its own licence (OFL or Apache 2.0), recorded per font in
+`data/google_fonts.parquet`.
