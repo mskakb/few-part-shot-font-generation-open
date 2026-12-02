@@ -1,5 +1,7 @@
 # Few-Part-Shot Font Generation
 
+English | [日本語](README.ja.md)
+
 Official implementation of **Few-Part-Shot Font Generation**
 (Masaki Akiba, Shumpei Takezaki, Daichi Haraguchi, Seiichi Uchida),
 [arXiv:2509.10006](https://arxiv.org/abs/2509.10006).
