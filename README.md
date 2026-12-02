@@ -285,11 +285,12 @@ src/fps/
 ## Citation
 
 ```bibtex
-@article{akiba2025fewpartshot,
-  title   = {Few-Part-Shot Font Generation},
-  author  = {Akiba, Masaki and Takezaki, Shumpei and Haraguchi, Daichi and Uchida, Seiichi},
-  journal = {arXiv preprint arXiv:2509.10006},
-  year    = {2025}
+@inproceedings{akiba2025fewpartshot,
+  title     = {Few-Part-Shot Font Generation},
+  author    = {Akiba, Masaki and Takezaki, Shumpei and Haraguchi, Daichi and Uchida, Seiichi},
+  booktitle = {ICDAR 2025 Workshop on Machine Learning (ICDAR-WML)},
+  address   = {Wuhan, China},
+  year      = {2025}
 }
 ```
 
